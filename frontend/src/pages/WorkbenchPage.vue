@@ -66,7 +66,8 @@
             <el-button v-if="!selectedTask.archivedAt && selectedTask.status === 'FAILED'" type="warning" @click="retryTask">重试</el-button>
             <el-button v-if="selectedTask.archivedAt" @click="restoreTask">恢复归档</el-button>
             <el-button v-else @click="archiveTask" :disabled="!canArchive">归档</el-button>
-            <el-button type="primary" @click="downloadReport" :disabled="Boolean(selectedTask.archivedAt) || (!selectedTask.events?.length && selectedTask.status !== 'SUCCEEDED')">导出PDF</el-button>
+            <el-button type="primary" @click="downloadReport('pdf')" :disabled="!canExportReport">导出PDF</el-button>
+            <el-button @click="downloadReport('json')" :disabled="!canExportReport">导出JSON</el-button>
           </div>
         </div>
 
@@ -135,6 +136,8 @@ import ManualEventForm from '../components/ManualEventForm.vue'
 
 const tasks = ref([])
 const selectedTask = ref(null)
+const canExportReport = computed(() => selectedTask.value && !selectedTask.value.archivedAt
+  && (selectedTask.value.events?.length || selectedTask.value.status === 'SUCCEEDED'))
 const selectedEvent = ref(null)
 const uploading = ref(false)
 const file = ref(null)
@@ -294,16 +297,18 @@ async function restoreTask() {
   await loadTasks(); await selectTask(id)
 }
 
-async function downloadReport() {
+async function downloadReport(format) {
   try {
-    const { data } = await api.get(`/tasks/${selectedTask.value.id}/report`, {
+    const id = selectedTask.value.id
+    const endpoint = format === 'pdf' ? 'report' : 'results.json'
+    const { data } = await api.get(`/tasks/${id}/${endpoint}`, {
       params: historyParams(),
       responseType: 'blob'
     })
-    const url = URL.createObjectURL(new Blob([data], { type: 'application/pdf' }))
+    const url = URL.createObjectURL(data)
     const link = document.createElement('a')
     link.href = url
-    link.download = `referee-review-report-task-${selectedTask.value.id}.pdf`
+    link.download = `referee-review-report-task-${id}.${format}`
     document.body.appendChild(link)
     link.click()
     link.remove()

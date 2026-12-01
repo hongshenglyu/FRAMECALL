@@ -107,11 +107,7 @@ http://localhost:5173
 
 手动标注流程见：[视频手动标注流程](docs/manual_annotation_workflow.md)。
 
-当前开发默认用 H2 文件库，便于先跑通代码。最终演示可使用：
-
-```powershell
-mvn spring-boot:run -Dspring-boot.run.profiles=mysql
-```
+开发可使用 H2 文件库。最终演示使用独立 MySQL 8 库，见 [MySQL 部署与验收步骤](docs/deploy.md#mysql-配置)。
 
 并连接本机 MySQL 8。
 

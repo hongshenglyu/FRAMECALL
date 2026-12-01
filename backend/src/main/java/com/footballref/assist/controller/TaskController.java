@@ -4,6 +4,7 @@ import com.footballref.assist.domain.AnalysisTask;
 import com.footballref.assist.domain.DisputeEvent;
 import com.footballref.assist.repository.AnalysisTaskRepository;
 import com.footballref.assist.repository.DisputeEventRepository;
+import com.footballref.assist.repository.ReviewRecordRepository;
 import com.footballref.assist.service.CurrentUserService;
 import com.footballref.assist.service.ReportService;
 import com.footballref.assist.service.ResourceAccessService;
@@ -27,6 +28,7 @@ import java.util.Map;
 public class TaskController {
     private final AnalysisTaskRepository tasks;
     private final DisputeEventRepository events;
+    private final ReviewRecordRepository reviews;
     private final TaskService taskService;
     private final ReportService reportService;
     private final CurrentUserService currentUserService;
@@ -36,6 +38,7 @@ public class TaskController {
     public TaskController(
             AnalysisTaskRepository tasks,
             DisputeEventRepository events,
+            ReviewRecordRepository reviews,
             TaskService taskService,
             ReportService reportService,
             CurrentUserService currentUserService,
@@ -43,6 +46,7 @@ public class TaskController {
     ) {
         this.tasks = tasks;
         this.events = events;
+        this.reviews = reviews;
         this.taskService = taskService;
         this.reportService = reportService;
         this.currentUserService = currentUserService;
@@ -64,7 +68,10 @@ public class TaskController {
     public Map<String, Object> detail(@PathVariable Long taskId,
                                     @RequestParam(defaultValue = "current") String scope,
                                     @RequestParam(required = false) String attemptId) {
-        var view=history.view(taskId,scope,attemptId);
+        return taskDetail(history.view(taskId,scope,attemptId));
+    }
+
+    private Map<String, Object> taskDetail(TaskHistoryService.View view) {
         Map<String, Object> response = toTaskMap(view.task());
         response.put("events", view.events().stream().map(this::historyEventMap).toList());
         response.put("eventSelection",view.label());
@@ -74,6 +81,21 @@ public class TaskController {
             return map;
         }).toList());
         return response;
+    }
+
+    @Transactional
+    @GetMapping("/{taskId}/results.json")
+    public ResponseEntity<Map<String, Object>> exportResults(@PathVariable Long taskId,
+                                                             @RequestParam(defaultValue = "current") String scope,
+                                                             @RequestParam(required = false) String attemptId) {
+        var view = history.view(taskId, scope, attemptId);
+        var result = taskDetail(view);
+        result.put("reviews", reviews.findByEventInOrderByEventIdAscRevisionDesc(view.events()).stream()
+                .map(EventController::toReviewMap).toList());
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=referee-review-results.json")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(result);
     }
 
     @PostMapping("/{taskId}/cancel")

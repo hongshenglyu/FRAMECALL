@@ -8,6 +8,7 @@ import java.util.List;
 
 public interface ReviewRecordRepository extends JpaRepository<ReviewRecord, Long> {
     List<ReviewRecord> findByEventOrderByRevisionDesc(DisputeEvent event);
+    List<ReviewRecord> findByEventInOrderByEventIdAscRevisionDesc(List<DisputeEvent> events);
     long countByEvent(DisputeEvent event);
 }
 
