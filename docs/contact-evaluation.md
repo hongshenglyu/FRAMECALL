@@ -22,4 +22,21 @@ CLI 读取一个 JSON，向 stdout 输出 JSON，输入非法时退出码为 1�
 
 未匹配的有效接触计 FN。未匹配预测若落在已裁定的画面不足或范围外区间，单列其原因，其余计 FP（包括无接触争抢）。输出逐场及微平均的 TP、FP、FN、Precision、Recall、F1，零分母为 JSON null。逐记录保留源点、比赛时间、配对和误差。
 
-`reviewMedia.status` 现为 `NOT_COMPUTED`。已保留片段关联及其映射边界，后续可统计交付片段完整性和按有效区间裁边后的窗口并集时长。全候选匹配结果只用于事件级指标。
+## 复核覆盖与观看时长
+
+`clips` 表示已交付的可播放窗口。每项 `kind` 为 `MP4`（默认）或 `SOURCE`（原视频按指定起止定位）。候选的 `playableClipId` 可引用任一类型。只有原视频入口、没有起止的回看不计为已交付窗口。缺少 `clips` 时 `reviewMedia` 为 null，明确交付为空则传 `[]`。
+
+命中事件的关联窗口覆盖人工起止才算完整，缺窗口计入命中分母。输出完整数、占命中比、占全部正例比，并分别记 MP4 与原片完整数。按连续源区间，以已检查覆盖扣除无效画面作为评价时长。实际窗口裁入该范围后取并集，分列两种媒介及合并去重的时长和占比。合并占比不能直接相加。该占比衡量需观看的素材长度，实际复核用时需单独计时。
+
+## 整场原片推理与轨迹复算
+
+在项目根目录，用户暂停标注且显卡与内存空闲时运行。输出目录应是一个新实验目录。
+
+```powershell
+& ai-service/.venv-yolo/Scripts/python.exe -B scripts/real-contact-match.py --match-id E2026-74AA541E7B --event-root 'F:/2026年吉林外国语大学足球联赛' --out storage/experiments/full-74AA
+& ai-service/.venv-yolo/Scripts/python.exe -B scripts/real-contact-match.py --match-id E2026-74AA541E7B --out storage/experiments/full-74AA --stage score
+```
+
+入口遵守整场清单的原片范围和 P002/P003 去重接缝。每个原始文件连续解码一次，按行写检测和轨迹。I/O 批次无跟踪重置或候选截断。原片或真实 PTS 断点另分跟踪作用域；跨物理文件的轨迹身份不拼接，已对齐的文件在评价映射仍可共享连续编号。保存检测、轨迹、分段映射、固定参数及完成标记。再次运行 `--stage score` 从轨迹复算距离基线、组合、去接近速度、去相对速度变化四组，使用独立输出目录。
+
+各组 JSONL 每行含 `candidate` 原始证据、`prediction` 峰值和 `window` 原片回看窗口。核验实际可回看后，把选定组的 `prediction` 和实际交付的 `window` 分别纳入正式评价的 `predictions` 和 `clips`。交付 MP4 时改用实际编码覆盖的源时间及媒体引用。若有真实源断点，按 `segments.json` 调整真值点和人工覆盖的段归属。完整推理的完成标记、人工裁定、标注覆盖和冻结协议引用均需在正式评价前核对。

@@ -45,6 +45,7 @@ def manifest_source(args):
 
 
 def run(args: argparse.Namespace, out: Path) -> dict:
+    from contextlib import nullcontext
     import av
     import cv2
     import torch
@@ -82,20 +83,24 @@ def run(args: argparse.Namespace, out: Path) -> dict:
     frame_devices = set()
     clip_start = Fraction(str(args.start_seconds))
     clip_end = clip_start + Fraction(str(args.duration_seconds))
+    source_bounds = getattr(args, 'source_bounds', None)
+    render = getattr(args, 'render', True)
     output_tb = Fraction(1, 90000)
     decode_started = time.perf_counter()
     print('MODEL_READY', torch.cuda.get_device_name(0), 'sequential decode preserves original frameIndex', flush=True)
 
-    with av.open(str(source), mode='r') as video, (out/'detections.jsonl').open('w', encoding='utf8') as data, av.open(str(out/'annotated.mp4'), 'w') as rendered:
+    output_video = av.open(str(out/'annotated.mp4'), 'w') if render else nullcontext()
+    with av.open(str(source), mode='r') as video, (out/'detections.jsonl').open('w', encoding='utf8') as data, output_video as rendered:
         stream = video.streams.video[0]
         stream.thread_count = 2
-        encoder = rendered.add_stream('libx264', rate=max(1, round(float(stream.average_rate))))
-        encoder.width, encoder.height = stream.codec_context.width, stream.codec_context.height
-        encoder.pix_fmt = 'yuv420p'
-        encoder.time_base = output_tb
-        encoder.codec_context.time_base = output_tb
-        encoder.codec_context.thread_count = 2
-        encoder.options = {'preset': 'ultrafast', 'crf': '23', 'tune': 'zerolatency'}
+        if render:
+            encoder = rendered.add_stream('libx264', rate=max(1, round(float(stream.average_rate))))
+            encoder.width, encoder.height = stream.codec_context.width, stream.codec_context.height
+            encoder.pix_fmt = 'yuv420p'
+            encoder.time_base = output_tb
+            encoder.codec_context.time_base = output_tb
+            encoder.codec_context.thread_count = 2
+            encoder.options = {'preset': 'ultrafast', 'crf': '23', 'tune': 'zerolatency'}
         source_origin = None
         for index, frame in enumerate(video.decode(stream)):
             if getattr(args, 'check_cancel', None): args.check_cancel()
@@ -105,11 +110,13 @@ def run(args: argparse.Namespace, out: Path) -> dict:
             if source_origin is None:
                 source_origin = timestamp
             relative = timestamp-source_origin
-            if relative < clip_start:
+            position = timestamp if source_bounds else relative
+            start, end = source_bounds or (clip_start, clip_end)
+            if position < start:
                 if index % 3000 == 0:
                     print('DECODING_PREFIX', index, round(float(relative), 2), flush=True)
                 continue
-            if relative >= clip_end:
+            if position >= end:
                 break
             if last_time is not None and timestamp <= last_time:
                 raise RuntimeError('NON_MONOTONIC_SOURCE_PTS')
@@ -138,19 +145,20 @@ def run(args: argparse.Namespace, out: Path) -> dict:
                    'outputTimeMs': float((timestamp-first_time)*1000),
                    'width': image.shape[1], 'height': image.shape[0], 'detections': boxes}
             data.write(json.dumps(row, ensure_ascii=False)+'\n')
-            annotated = result.plot(line_width=2, labels=False)
-            cv2.putText(annotated, f'COCO person | source frame {index} | {float(relative):.3f}s',
-                        (20, 34), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 255), 2)
-            if frames == 0:
-                cv2.imwrite(str(out/'first.jpg'), annotated)
-            if last_time is not None and float(last_time-first_time) < args.duration_seconds/2 <= float(timestamp-first_time):
-                cv2.imwrite(str(out/'middle.jpg'), annotated)
-            last_annotated = annotated
-            output_frame = av.VideoFrame.from_ndarray(annotated, format='bgr24')
-            output_frame.pts = round((timestamp-first_time)/output_tb)
-            output_frame.time_base = output_tb
-            for packet in encoder.encode(output_frame):
-                rendered.mux(packet)
+            if render:
+                annotated = result.plot(line_width=2, labels=False)
+                cv2.putText(annotated, f'COCO person | source frame {index} | {float(relative):.3f}s',
+                            (20, 34), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 255), 2)
+                if frames == 0:
+                    cv2.imwrite(str(out/'first.jpg'), annotated)
+                if last_time is not None and float(last_time-first_time) < args.duration_seconds/2 <= float(timestamp-first_time):
+                    cv2.imwrite(str(out/'middle.jpg'), annotated)
+                last_annotated = annotated
+                output_frame = av.VideoFrame.from_ndarray(annotated, format='bgr24')
+                output_frame.pts = round((timestamp-first_time)/output_tb)
+                output_frame.time_base = output_tb
+                for packet in encoder.encode(output_frame):
+                    rendered.mux(packet)
             last_time = timestamp
             frames += 1
             detections += len(boxes)
@@ -159,12 +167,14 @@ def run(args: argparse.Namespace, out: Path) -> dict:
             if frames % 100 == 0:
                 print('INFERENCE', frames, 'detections', detections,
                       'elapsed', round(time.perf_counter()-decode_started, 2), flush=True)
-        for packet in encoder.encode():
-            rendered.mux(packet)
+        if render:
+            for packet in encoder.encode():
+                rendered.mux(packet)
         fps_rational = str(stream.average_rate)
     if frames == 0:
         raise RuntimeError('NO_FRAMES_IN_REQUESTED_WINDOW')
-    cv2.imwrite(str(out/'last.jpg'), last_annotated)
+    if render:
+        cv2.imwrite(str(out/'last.jpg'), last_annotated)
     if (source.stat().st_size, source.stat().st_mtime_ns) != before:
         raise RuntimeError('SOURCE_CHANGED_DURING_INFERENCE')
     elapsed = time.perf_counter()-started
@@ -185,7 +195,7 @@ def run(args: argparse.Namespace, out: Path) -> dict:
             'peakAllocatedMiB': torch.cuda.max_memory_allocated(0)/1024**2,
             'peakReservedMiB': torch.cuda.max_memory_reserved(0)/1024**2,
             'gpuFreeMiBAtStart': free_before/1024**2, 'gpuTotalMiB': total_memory/1024**2,
-            'outputs': ['annotated.mp4','detections.jsonl','first.jpg','middle.jpg','last.jpg'],
+            'outputs': ['annotated.mp4','detections.jsonl','first.jpg','middle.jpg','last.jpg'] if render else ['detections.jsonl'],
             'meaning': 'COCO person boxes per frame; counts are not unique players; no tracking or foul classification'}
 
 

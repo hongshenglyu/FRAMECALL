@@ -29,6 +29,18 @@ def calculate(rows, config=None):
 
 
 class ContactCandidateTests(unittest.TestCase):
+    def test_streaming_keeps_context_across_io_batches_and_stops_at_real_breaks(self):
+        rows = [frame(i, i*40, 30) for i in range(12)] + [frame(i, 2000+i*40, 30, segment=1) for i in range(12)]
+        streamed = {method: [] for method in CONFIG['methods']}
+        def batches():
+            yield from rows[:6]
+            yield from rows[6:]
+        analyze_frames(batches(), CONFIG, emit_event=lambda method, event: streamed[method].append(event))
+        expected = analyze_frames(rows, CONFIG)['methods']
+        self.assertEqual(streamed, expected)
+        self.assertEqual(len(streamed['combined']), 2)
+        self.assertGreater(streamed['combined'][0]['endTimeMs'], rows[6]['timeMs'])
+
     def test_real_dt_supports_approach_not_fixed_fps(self):
         times = [0,27,67,105,141,180,217,253,289,325,362,401]
         result,rows = calculate([frame(i,t,60-0.05*t) for i,t in enumerate(times)])

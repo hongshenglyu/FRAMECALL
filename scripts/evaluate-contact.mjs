@@ -124,9 +124,10 @@ function evaluateMatch(match, toleranceMs, formal) {
   for (const clip of clips.values()) {
     const start = point(clip.start);
     const end = point(clip.end, true);
-    check(text(clip.mediaRef) && start.group === end.group && start.timeMs < end.timeMs,
+    const kind = clip.kind ?? "MP4";
+    check(["MP4", "SOURCE"].includes(kind) && text(clip.mediaRef) && start.group === end.group && start.timeMs < end.timeMs,
       `Invalid delivered clip: ${clip.id}`);
-    clips.set(clip.id, { ...clip, startMs: start.timeMs, endMs: end.timeMs, continuityId: start.continuityId });
+    clips.set(clip.id, { ...clip, kind, startMs: start.timeMs, endMs: end.timeMs, continuityId: start.continuityId });
   }
 
   const truthDetails = [];
@@ -188,7 +189,59 @@ function evaluateMatch(match, toleranceMs, formal) {
     }
   }
   return { matchId, split: match.split, metrics: metrics(truthDetails, predictionDetails),
-    truth: truthDetails, predictions: predictionDetails, clips: [...clips.values()] };
+    truth: truthDetails, predictions: predictionDetails, clips: [...clips.values()],
+    reviewMedia: match.clips === undefined ? null : reviewMedia(groups, clips, truthDetails, predictionDetails) };
+}
+
+function union(ranges) {
+  const merged = [];
+  for (const [start, end] of [...ranges].sort((a,b) => a[0] - b[0])) {
+    const prev = merged.at(-1);
+    if (prev && start <= prev[1]) prev[1] = Math.max(prev[1], end);
+    else merged.push([start, end]);
+  }
+  return merged;
+}
+
+function reviewMedia(groups, clips, truth, predictions) {
+  const totals = {
+    eligibleMs: 0, mp4Ms: 0, sourceMs: 0, unionMs: 0, completeMp4: 0, completeSource: 0,
+    matched: 0, positive: 0, matchedWithoutWindow: 0
+  };
+  const delivered = [...clips.values()];
+  for (const [id, group] of groups) {
+    const eligible = group.invalid.reduce((runs, [lo, hi]) => runs.flatMap(([a,b]) => {
+      if (lo >= b || hi <= a) return [[a,b]];
+      return [[a,lo],[hi,b]].filter(([s,e]) => s < e);
+    }), group.covered);
+    const duration = runs => runs.reduce((sum,[a,b]) => sum + b - a, 0);
+    const windows = delivered.filter(clip => clip.continuityId === id);
+    const within = items => union(items.flatMap(({ startMs, endMs }) =>
+      eligible.map(([a,b]) => [Math.max(a,startMs), Math.min(b,endMs)]).filter(([a,b]) => a < b)));
+    totals.eligibleMs += duration(eligible);
+    totals.mp4Ms += duration(within(windows.filter(c => c.kind === "MP4")));
+    totals.sourceMs += duration(within(windows.filter(c => c.kind === "SOURCE")));
+    totals.unionMs += duration(within(windows));
+  }
+  const byId = new Map(predictions.map(p => [p.id, p]));
+  for (const t of truth) {
+    if (t.visibility !== "VISIBLE_CONTACT") continue;
+    totals.positive++;
+    if (t.outcome !== "TP") continue;
+    totals.matched++;
+    const clip = clips.get(byId.get(t.candidateId).playableClipId);
+    if (!clip) totals.matchedWithoutWindow++;
+    else if (clip.startMs <= t.startMs && t.endMs <= clip.endMs) {
+      totals[clip.kind === "MP4" ? "completeMp4" : "completeSource"]++;
+    }
+  }
+  return mediaRatios(totals);
+}
+
+function mediaRatios(t) {
+  const complete = t.completeMp4 + t.completeSource;
+  return { ...t, complete, completeOfMatched: ratio(complete,t.matched), completeOfPositive: ratio(complete,t.positive),
+    mp4Share: ratio(t.mp4Ms,t.eligibleMs), sourceShare: ratio(t.sourceMs,t.eligibleMs), watchShare: ratio(t.unionMs,t.eligibleMs) };
 }
 
 function rates(tp, fp, fn) {
@@ -213,9 +266,12 @@ export function evaluateContact(input) {
     .map(match => evaluateMatch(match, toleranceMs, formal));
   check(matches.length > 0, "No matches supplied");
   check(!formal || new Set(matches.map(m => m.split)).size === 1, "Evaluate one split per adjudicated report");
+  const mediaKeys = ["eligibleMs","mp4Ms","sourceMs","unionMs","completeMp4","completeSource","matched","positive","matchedWithoutWindow"];
+  const media = matches.every(m => m.reviewMedia !== null) ? mediaRatios(Object.fromEntries(
+    mediaKeys.map(key => [key, matches.reduce((sum,m) => sum + m.reviewMedia[key],0)]))) : null;
   return { kind: input.kind, protocol: { ...input.protocol, toleranceMs },
     micro: metrics(matches.flatMap(m => m.truth), matches.flatMap(m => m.predictions)),
-    matches, reviewMedia: { status: "NOT_COMPUTED", scope: "DELIVERED_PLAYABLE_CLIPS_ONLY" } };
+    matches, reviewMedia: media };
 }
 
 // Convert a P3 candidates.json method on original, identified footage.

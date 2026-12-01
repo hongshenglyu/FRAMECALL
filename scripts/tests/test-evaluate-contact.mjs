@@ -11,6 +11,24 @@ const truth = (id, time) => ({
   start: point(time - 200), firstContact: point(time), end: point(time + 200)
 });
 
+test("delivered windows clip to valid coverage and deduplicate across media kinds", () => {
+  const input = fixture();
+  const [match] = input.matches;
+  match.segments[0].invalidRanges = [[6000, 6500]];
+  match.truth = [truth("A", 4000), truth("B", 7500), truth("C", 8900)];
+  match.clips = [
+    { id: "M", mediaRef: "m.mp4", start: point(2500), end: point(6900) },
+    { id: "S", kind: "SOURCE", mediaRef: "original.mp4", start: point(6300), end: point(10500) }
+  ];
+  match.predictions = [candidate("P1", 4000, { playableClipId: "M" }),
+    candidate("P2", 7500, { playableClipId: "S" }), candidate("P3", 8900)];
+  const media = evaluateContact(input).reviewMedia;
+  assert.deepEqual([media.eligibleMs,media.mp4Ms,media.sourceMs,media.unionMs], [8500,3900,3500,7000]);
+  assert.deepEqual([media.completeMp4,media.completeSource,media.matchedWithoutWindow], [1,1,1]);
+  assert.equal(media.completeOfPositive, 2/3);
+  assert.equal(media.watchShare, 7000/8500);
+});
+
 test("an exact tolerance boundary matches; overlapping clips cannot rescue an out-of-tolerance peak", () => {
   const input = fixture();
   const [match] = input.matches;

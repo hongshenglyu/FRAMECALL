@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections import Counter, deque
 from fractions import Fraction
 import hashlib
+import heapq
 from itertools import combinations
 import math
 from statistics import median
@@ -193,85 +194,143 @@ def _events(episodes, method, config):
     episodes.sort(key=lambda e:(e['scope'],e['samples'][0]['timeMs'],e['pair']))
     groups = []
     for episode in episodes:
-        start = episode['samples'][0]
-        destination = None
-        for group in reversed(groups):
-            if group['scope']!=episode['scope']:
-                continue
-            shared = group['keys'].intersection(episode['pair'])
-            if not shared or start['timeMs']-group['last']['timeMs']>config['merging']['shared_anchor_gap_ms']:
-                continue
-            nearby = [r for e in group['episodes'] if set(e['pair']).intersection(episode['pair']) for r in e['samples']
-                      if abs(r['timeMs']-start['timeMs'])<=config['merging']['shared_anchor_gap_ms']]
-            if not any(math.dist(start['pairCenter'],r['pairCenter'])/((start['pairScalePx']+r['pairScalePx'])/2)
-                       <=config['merging']['shared_anchor_distance_heights'] for r in nearby):
-                continue
-            destination = group
-            break
-        if destination is None:
-            destination = dict(scope=episode['scope'],keys=set(),episodes=[],last=start)
-            groups.append(destination)
-        destination['keys'].update(episode['pair'])
-        destination['episodes'].append(episode)
-        if episode['samples'][-1]['timeMs']>=destination['last']['timeMs']:
-            destination['last'] = episode['samples'][-1]
-    events = []
-    for group in groups:
-        samples = sorted((r for e in group['episodes'] for r in e['samples']),key=lambda r:(r['timeMs'],r['evidenceId']))
-        peak = max(samples,key=lambda r:(r['scores'][method],-r['normalizedDistance']))
-        scope = group['scope']
-        participants = []
-        for key in sorted(group['keys']):
-            relevant = {r['evidenceId']:r for r in samples if key in r['pairTrackKeys']}
-            observed = {r['frameIndex']:r for r in relevant.values()}
-            blocks = {}
-            for row in relevant.values():
-                if row['motionSupport'] and (row['closingSpeedHeightPerSecond'] is not None or row['relativeVelocityChangeHeightPerSecond'] is not None):
-                    bid = row['trackBlocks'][row['pairTrackKeys'].index(key)]
-                    support = row['motionSupport']
-                    entry = blocks.setdefault(bid,dict(blockId=bid,startTimeMs=support['startTimeMs'],endTimeMs=support['endTimeMs'],identityVerified=False))
-                    entry['startTimeMs'] = min(entry['startTimeMs'],support['startTimeMs'])
-                    entry['endTimeMs'] = max(entry['endTimeMs'],support['endTimeMs'])
-            participants.append(dict(trackKey=key,observedRanges=_ranges(observed.values(),config['motion']['max_step_ms']),localMotionSupportRanges=list(blocks.values()),
-                                     trustMeaning='Local continuity/jump heuristics only; physical identity is unverified'))
-        def evidence(value_key, reason_key):
-            valid = [r for r in samples if r[value_key] is not None]
-            chosen = max(valid,key=lambda r:r[value_key]) if valid else None
-            return dict(value=chosen[value_key] if chosen else None,timeMs=chosen['timeMs'] if chosen else None,
-                        support=chosen['motionSupport'] if chosen else None,
-                        unavailableReasons=dict(Counter(r[reason_key] for r in samples if r[reason_key])))
-        flags = sorted({flag for r in samples for flag in r['qualityFlags']}|{'TRACK_IDENTITY_UNVERIFIED','IMAGE_PLANE_APPROXIMATION'})
-        if len(group['keys'])>2:
-            flags.append('SHARED_ANCHOR_EVENT_MERGE_NOT_IDENTITY_STITCH')
-        minimum = min(samples,key=lambda r:r['normalizedDistance'])
-        identity = f"{method}|{scope}|{samples[0]['timeMs']}|{samples[-1]['timeMs']}|{sorted(group['keys'])}"
-        event = dict(eventId='CONTACT-'+hashlib.sha256(identity.encode()).hexdigest()[:16],method=method,
-                     matchId=scope[0],partId=scope[1],segmentId=scope[2],
-                     startTimeMs=samples[0]['timeMs'],peakTimeMs=peak['timeMs'],endTimeMs=samples[-1]['timeMs'],
-                     peakFrameIndex=peak['frameIndex'],peakSourcePts=peak['sourcePts'],sourceTimeBase=peak['sourceTimeBase'],
-                     trackParticipants=participants,minNormalizedDistance=minimum['normalizedDistance'],minDistanceTimeMs=minimum['timeMs'],
-                     closingSpeedEvidence=evidence('closingSpeedHeightPerSecond','closingUnavailableReason'),
-                     relativeVelocityChangeEvidence=evidence('relativeVelocityChangeHeightPerSecond','velocityChangeUnavailableReason'),
-                     candidateScore=peak['scores'][method],scoreMeaning='REVIEW_PRIORITY_NOT_CONTACT_OR_FOUL_PROBABILITY',
-                     peakMeaning='MAX_COMPUTED_REVIEW_EVIDENCE_NOT_FIRST_VISIBLE_CONTACT',contactStatus='NOT_DETERMINED',foulDecision='NOT_ASSESSED',
-                     peakEvidence=peak,qualityFlags=flags,
-                     pairEpisodes=[dict(pairTrackKeys=list(e['pair']),startTimeMs=e['samples'][0]['timeMs'],endTimeMs=e['samples'][-1]['timeMs'],
-                                        evidenceIntervals=_ranges(e['samples'],config['motion']['max_step_ms']),supportFrames=len(e['samples'])) for e in group['episodes']],
-                     evidenceRefs=[r['evidenceId'] for r in samples])
-        if any(len(e['evidenceIntervals'])>1 for e in event['pairEpisodes']):
-            event['qualityFlags'].append('EVIDENCE_GAPS_NOT_INTERPOLATED')
-        events.append(event)
-    return events
+        _merge_episode(groups, episode, config)
+    return [_event(group, method, config) for group in groups]
 
 
-def analyze_frames(frames, config, emit=None):
+def _merge_episode(groups, episode, config):
+    start = episode['samples'][0]
+    destination = None
+    for group in reversed(groups):
+        if group['scope']!=episode['scope']:
+            continue
+        shared = group['keys'].intersection(episode['pair'])
+        if not shared or start['timeMs']-group['last']['timeMs']>config['merging']['shared_anchor_gap_ms']:
+            continue
+        nearby = [r for e in group['episodes'] if set(e['pair']).intersection(episode['pair']) for r in e['samples']
+                  if abs(r['timeMs']-start['timeMs'])<=config['merging']['shared_anchor_gap_ms']]
+        if not any(math.dist(start['pairCenter'],r['pairCenter'])/((start['pairScalePx']+r['pairScalePx'])/2)
+                   <=config['merging']['shared_anchor_distance_heights'] for r in nearby):
+            continue
+        destination = group
+        break
+    if destination is None:
+        destination = dict(scope=episode['scope'],keys=set(),episodes=[],last=start)
+        groups.append(destination)
+    destination['keys'].update(episode['pair'])
+    destination['episodes'].append(episode)
+    if episode['samples'][-1]['timeMs']>=destination['last']['timeMs']:
+        destination['last'] = episode['samples'][-1]
+
+
+def _event(group, method, config):
+    samples = sorted((r for e in group['episodes'] for r in e['samples']),key=lambda r:(r['timeMs'],r['evidenceId']))
+    peak = max(samples,key=lambda r:(r['scores'][method],-r['normalizedDistance']))
+    scope = group['scope']
+    participants = []
+    for key in sorted(group['keys']):
+        relevant = {r['evidenceId']:r for r in samples if key in r['pairTrackKeys']}
+        observed = {r['frameIndex']:r for r in relevant.values()}
+        blocks = {}
+        for row in relevant.values():
+            if row['motionSupport'] and (row['closingSpeedHeightPerSecond'] is not None or row['relativeVelocityChangeHeightPerSecond'] is not None):
+                bid = row['trackBlocks'][row['pairTrackKeys'].index(key)]
+                support = row['motionSupport']
+                entry = blocks.setdefault(bid,dict(blockId=bid,startTimeMs=support['startTimeMs'],endTimeMs=support['endTimeMs'],identityVerified=False))
+                entry['startTimeMs'] = min(entry['startTimeMs'],support['startTimeMs'])
+                entry['endTimeMs'] = max(entry['endTimeMs'],support['endTimeMs'])
+        participants.append(dict(trackKey=key,observedRanges=_ranges(observed.values(),config['motion']['max_step_ms']),localMotionSupportRanges=list(blocks.values()),
+                                 trustMeaning='Local continuity/jump heuristics only; physical identity is unverified'))
+    def evidence(value_key, reason_key):
+        valid = [r for r in samples if r[value_key] is not None]
+        chosen = max(valid,key=lambda r:r[value_key]) if valid else None
+        return dict(value=chosen[value_key] if chosen else None,timeMs=chosen['timeMs'] if chosen else None,
+                    support=chosen['motionSupport'] if chosen else None,
+                    unavailableReasons=dict(Counter(r[reason_key] for r in samples if r[reason_key])))
+    flags = sorted({flag for r in samples for flag in r['qualityFlags']}|{'TRACK_IDENTITY_UNVERIFIED','IMAGE_PLANE_APPROXIMATION'})
+    if len(group['keys'])>2:
+        flags.append('SHARED_ANCHOR_EVENT_MERGE_NOT_IDENTITY_STITCH')
+    minimum = min(samples,key=lambda r:r['normalizedDistance'])
+    identity = f"{method}|{scope}|{samples[0]['timeMs']}|{samples[-1]['timeMs']}|{sorted(group['keys'])}"
+    event = dict(eventId='CONTACT-'+hashlib.sha256(identity.encode()).hexdigest()[:16],method=method,
+                 matchId=scope[0],partId=scope[1],segmentId=scope[2],
+                 startTimeMs=samples[0]['timeMs'],peakTimeMs=peak['timeMs'],endTimeMs=samples[-1]['timeMs'],
+                 peakFrameIndex=peak['frameIndex'],peakSourcePts=peak['sourcePts'],sourceTimeBase=peak['sourceTimeBase'],
+                 trackParticipants=participants,minNormalizedDistance=minimum['normalizedDistance'],minDistanceTimeMs=minimum['timeMs'],
+                 closingSpeedEvidence=evidence('closingSpeedHeightPerSecond','closingUnavailableReason'),
+                 relativeVelocityChangeEvidence=evidence('relativeVelocityChangeHeightPerSecond','velocityChangeUnavailableReason'),
+                 candidateScore=peak['scores'][method],scoreMeaning='REVIEW_PRIORITY_NOT_CONTACT_OR_FOUL_PROBABILITY',
+                 peakMeaning='MAX_COMPUTED_REVIEW_EVIDENCE_NOT_FIRST_VISIBLE_CONTACT',contactStatus='NOT_DETERMINED',foulDecision='NOT_ASSESSED',
+                 peakEvidence=peak,qualityFlags=flags,
+                 pairEpisodes=[dict(pairTrackKeys=list(e['pair']),startTimeMs=e['samples'][0]['timeMs'],endTimeMs=e['samples'][-1]['timeMs'],
+                                    evidenceIntervals=_ranges(e['samples'],config['motion']['max_step_ms']),supportFrames=len(e['samples'])) for e in group['episodes']],
+                 evidenceRefs=[r['evidenceId'] for r in samples])
+    if any(len(e['evidenceIntervals'])>1 for e in event['pairEpisodes']):
+        event['qualityFlags'].append('EVIDENCE_GAPS_NOT_INTERPOLATED')
+    return event
+
+
+class EpisodeStream:
+    """Process episodes in original start order, then release closed groups."""
+
+    def __init__(self, method, config, emit):
+        self.method, self.config, self.emit = method, config, emit
+        self.active, self.pending, self.groups = {}, [], []
+        self.sequence = 0
+
+    def add(self, row, key):
+        previous = self.active.get(key)
+        gap = self.config['merging']['same_pair_gap_ms']
+        if previous and row['timeMs'] - previous['samples'][-1]['timeMs'] <= gap:
+            previous['samples'].append(row)
+        else:
+            if previous:
+                self.finish(previous)
+            self.active[key] = _episode(row)
+
+    def finish(self, episode):
+        if len(episode['samples']) >= self.config['merging']['minimum_support_frames']:
+            heapq.heappush(self.pending, (episode['samples'][0]['timeMs'], episode['pair'], self.sequence, episode))
+            self.sequence += 1
+
+    def advance(self, now):
+        gap = self.config['merging']['same_pair_gap_ms']
+        for key, episode in list(self.active.items()):
+            if now - episode['samples'][-1]['timeMs'] > gap:
+                self.finish(self.active.pop(key))
+        earliest = min((e['samples'][0]['timeMs'] for e in self.active.values()), default=now)
+        watermark = min(now, earliest)
+        anchor_gap = self.config['merging']['shared_anchor_gap_ms']
+        while self.pending and self.pending[0][0] < watermark:
+            t, _, _, episode = heapq.heappop(self.pending)
+            self.release(t, anchor_gap)
+            _merge_episode(self.groups, episode, self.config)
+        self.release(watermark, anchor_gap)
+
+    def release(self, before, gap):
+        keep = []
+        for group in self.groups:
+            if before - group['last']['timeMs'] > gap:
+                self.emit(self.method, _event(group, self.method, self.config))
+            else:
+                keep.append(group)
+        self.groups = keep
+
+
+def analyze_frames(frames, config, emit=None, *, emit_event=None):
     """Consume real or test track rows; zero candidates remains zero, never a fallback event."""
     engine = FeatureStream(config)
     active = {method:{} for method in config['methods']}
     finished = {method:[] for method in config['methods']}
     counts = Counter()
     unavailable = Counter()
+    streams = {method: EpisodeStream(method, config, emit_event) for method in config['methods']} if emit_event else {}
+    scope = None
     for frame in frames:
+        if streams and _scope(frame) != scope:
+            for stream in streams.values():
+                stream.advance(float('inf'))
+            scope = _scope(frame)
         counts['frames'] += 1
         counts['trackObservations'] += len(frame['tracks'])
         for row in engine.process(frame):
@@ -290,6 +349,9 @@ def analyze_frames(frames, config, emit=None):
                     continue
                 row['selectedBy'].append(method)
                 key = (_scope(row),tuple(row['pairTrackKeys']))
+                if streams:
+                    streams[method].add(row, key)
+                    continue
                 previous = active[method].get(key)
                 if previous and row['timeMs']-previous['samples'][-1]['timeMs']<=config['merging']['same_pair_gap_ms']:
                     previous['samples'].append(row)
@@ -299,6 +361,10 @@ def analyze_frames(frames, config, emit=None):
                     active[method][key] = _episode(row)
             if emit:
                 emit(row)
+        for stream in streams.values():
+            stream.advance(frame['timeMs'])
+    for stream in streams.values():
+        stream.advance(float('inf'))
     events = {}
     for method in config['methods']:
         episodes = finished[method]+list(active[method].values())

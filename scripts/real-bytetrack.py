@@ -31,17 +31,16 @@ def arguments():
     return a
 
 
-def associate(rows, config, max_gap_seconds, check_cancel=None):
+def associate(rows, config, max_gap_seconds, check_cancel=None, *, frame_rate=None, emit_frame=None):
     import numpy as np
     from ultralytics.engine.results import Boxes
     from ultralytics.trackers.byte_tracker import BYTETracker
 
-    if len(rows) < 2:
-        raise ValueError('At least two real frames are required')
-    identities = {(r['matchId'], r['partId']) for r in rows}
-    if len(identities) != 1:
-        raise ValueError('One match/part per invocation; new invocations reset tracking')
-    rate = (len(rows)-1)*1000/(rows[-1]['timeMs']-rows[0]['timeMs'])
+    if frame_rate is None:
+        if len(rows) < 2:
+            raise ValueError('At least two real frames are required')
+        frame_rate = (len(rows)-1)*1000/(rows[-1]['timeMs']-rows[0]['timeMs'])
+    rate = frame_rate
     tracker = BYTETracker(SimpleNamespace(**config), frame_rate=rate)
     outputs, observations = [], defaultdict(list)
     segment = 0
@@ -52,6 +51,8 @@ def associate(rows, config, max_gap_seconds, check_cancel=None):
     for i, row in enumerate(rows):
         if check_cancel: check_cancel()
         if previous is not None:
+            if (row['matchId'], row['partId']) != (previous['matchId'], previous['partId']):
+                raise ValueError('One match/part per invocation; new invocations reset tracking')
             delta = row['timeMs']-previous['timeMs']
             if delta <= 0 or row['frameIndex'] <= previous['frameIndex']:
                 raise ValueError('Non-monotonic source frame order or PTS')
@@ -82,12 +83,16 @@ def associate(rows, config, max_gap_seconds, check_cancel=None):
                      'detectionIndex': detection_index,
                      'detectionBbox': [original[k] for k in ['x1','y1','x2','y2']]}
             tracks.append(track)
-            observations[(segment, tid)].append((i, row['timeMs']))
+            if emit_frame is None:
+                observations[(segment, tid)].append((i, row['timeMs']))
         if len({t['trackId'] for t in tracks}) != len(tracks):
             raise RuntimeError('Duplicate active ID in one frame')
         frame = {k: v for k, v in row.items() if k != 'detections'}
         frame.update(segmentId=segment, tracks=tracks)
-        outputs.append(frame)
+        if emit_frame is None:
+            outputs.append(frame)
+        else:
+            emit_frame(frame)
         previous = row
     association_seconds = time.perf_counter()-started
     summaries = []
