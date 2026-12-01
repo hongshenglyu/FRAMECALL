@@ -112,3 +112,36 @@ test("P3 conversion preserves original peak PTS and rejects unconfirmed upload s
   assert.equal(convertContactCandidates([run], scope)[0].peak.sourcePts, 90001);
   assert.throws(() => convertContactCandidates([{ ...run, matchId: "UPLOAD-T161" }], scope), /does not match/);
 });
+
+test("reviewed concurrent contests may cross; a closer wrong pair and duplicate get no credit", () => {
+  const input = fixture();
+  const [m] = input.matches;
+  m.truth = [truth("A",4000), truth("B",4100)];
+  m.predictions = [candidate("X",4000),candidate("Y",4100),candidate("Z",4200)];
+  const pairs = [];
+  for (const t of m.truth) for (const p of m.predictions) {
+    const same = t.id === "A" ? p.id !== "X" : p.id === "X";
+    pairs.push({ truthId:t.id, predictionId:p.id, decision:same ? "SAME_PAIR_AND_CONTEST" : "DIFFERENT" });
+  }
+  m.participantReview = { recordRef:"synthetic-pair-review", pairs };
+  const result = evaluateContact(input).matches[0];
+  assert.deepEqual(result.truth.map(t => t.candidateId), ["Y","X"]);
+  assert.equal(result.predictions[2].outcome,"FP");
+  // A can now take X cheaply, but B needs X. An augmenting path must reassign A.
+  pairs[0].decision = "SAME_PAIR_AND_CONTEST";
+  assert.deepEqual(evaluateContact(input).matches[0].truth.map(t => t.candidateId), ["Y","X"]);
+  pairs[0].decision = "UNRESOLVED";
+  assert.throws(() => evaluateContact(input), /review pending/);
+  pairs.shift();
+  assert.throws(() => evaluateContact(input), /review pending/);
+});
+
+test("adjudicated inputs cannot fall back to timing alone", () => {
+  const input = fixture();
+  input.kind = "ADJUDICATED";
+  input.protocol.frozenRef = "synthetic-only";
+  const [m] = input.matches;
+  m.coverageReviewRef = m.predictionRunRef = m.segments[0].predictionRunRef = "synthetic-only";
+  m.truth[0].decision = { source:"LICENSED_REFEREE_ADJUDICATION", annotatorId:"A", reviewerId:"B", recordRef:"fixture" };
+  assert.throws(() => evaluateContact(input), /Missing participant review/);
+});

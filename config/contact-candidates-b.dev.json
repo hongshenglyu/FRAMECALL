@@ -1,0 +1,13 @@
+{
+  "context_ms": 600,
+  "continuous_support_ms": 300,
+  "min_weighted_motion": 0.10,
+  "separated_distance_heights": 0.45,
+  "brief_close_distance_heights": 0.25,
+  "duplicate": {
+    "continuous_ms": 100, "sample_share": 0.80,
+    "min_displacement_heights": 0.03, "max_relative_displacement_heights": 0.08
+  },
+  "continuation": {"max_gap_ms": 200, "max_endpoint_error_heights": 0.30},
+  "window": {"max_before_credit_ms": 650, "max_after_credit_ms": 800}
+}

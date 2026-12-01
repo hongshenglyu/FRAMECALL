@@ -11,48 +11,59 @@ const ratio = (n, d) => d ? n / d : null;
 const order = (a, b) => a.timeMs - b.timeMs || (a.id < b.id ? -1 : Number(a.id > b.id));
 const inside = (ranges, t) => ranges.some(([start, end]) => start <= t && t < end);
 
-// In one dimension, uncrossing two eligible edges preserves eligibility
-// and cannot increase absolute timing error. Optimize over sorted prefixes.
-function matchEvents(truth, predictions, toleranceMs) {
-  const n = predictions.length;
-  const trace = truth.map(() => new Uint8Array(n + 1));
-  let counts = new Uint32Array(n + 1);
-  let costs = new Float64Array(n + 1);
-  for (const [i, event] of truth.entries()) {
-    const nextCounts = new Uint32Array(n + 1);
-    const nextCosts = new Float64Array(n + 1);
-    for (let j = 1; j <= n; j++) {
-      let count = counts[j];
-      let cost = costs[j];
-      let step = 0;
-      function consider(matches, error, direction) {
-        if (matches > count || matches === count && error < cost) {
-          count = matches;
-          cost = error;
-          step = direction;
-        }
+// Each augmentation adds one match. Reverse edges can undo an earlier choice,
+// including when two concurrent contests require crossing assignments.
+function matchEvents(truth, predictions, toleranceMs, review) {
+  const source = truth.length + predictions.length, sink = source + 1;
+  const graph = Array.from({ length: sink + 1 }, () => []);
+  function edge(from, to, cost) {
+    const forward = { to, cost, open: true, reverse: graph[to].length };
+    graph[to].push({ to: from, cost: -cost, open: false, reverse: graph[from].length });
+    graph[from].push(forward);
+    return forward;
+  }
+  const pairs = [];
+  let first = 0;
+  for (const [i,t] of truth.entries()) {
+    edge(source,i,0);
+    while (first < predictions.length && predictions[first].timeMs < t.timeMs-toleranceMs) first++;
+    for (let j = first; j < predictions.length; j++) {
+      const p = predictions[j];
+      if (p.timeMs > t.timeMs+toleranceMs) break;
+      if (review) {
+        const decision = review.get(t.id)?.get(p.id);
+        check(decision && decision !== "UNRESOLVED", `Participant review pending: ${t.id} / ${p.id}`);
+        if (decision === "DIFFERENT") continue;
       }
-      consider(nextCounts[j - 1], nextCosts[j - 1], 1);
-      const error = Math.abs(event.timeMs - predictions[j - 1].timeMs);
-      if (error <= toleranceMs) consider(counts[j - 1] + 1, costs[j - 1] + error, 2);
-      nextCounts[j] = count;
-      nextCosts[j] = cost;
-      trace[i][j] = step;
+      pairs.push([t,p,edge(i,truth.length+j,Math.abs(t.timeMs-p.timeMs))]);
     }
-    counts = nextCounts;
-    costs = nextCosts;
   }
-
-  const matches = [];
-  let i = truth.length - 1;
-  let j = n;
-  while (i >= 0 && j > 0) {
-    const step = trace[i][j];
-    if (step === 2) matches.push([truth[i], predictions[j - 1]]);
-    if (step !== 1) i--;
-    if (step !== 0) j--;
+  for (let j = 0; j < predictions.length; j++) edge(truth.length+j,sink,0);
+  for (;;) {
+    const distance = Array(graph.length).fill(Infinity);
+    const via = [], queue = [source], queued = new Set(queue);
+    distance[source] = 0;
+    for (let k = 0; k < queue.length; k++) {
+      const u = queue[k];
+      queued.delete(u);
+      if (u === sink) continue;
+      for (const e of graph[u]) {
+        const next = distance[u]+e.cost;
+        if (!e.open || e.to === source || next >= distance[e.to]-1e-8) continue;
+        distance[e.to] = next;
+        via[e.to] = [u,e];
+        if (!queued.has(e.to)) { queue.push(e.to); queued.add(e.to); }
+      }
+    }
+    if (!via[sink]) break;
+    for (let v = sink; v !== source;) {
+      const [u,e] = via[v];
+      e.open = false;
+      graph[v][e.reverse].open = true;
+      v = u;
+    }
   }
-  return matches.reverse();
+  return pairs.filter(([, ,e]) => !e.open);
 }
 
 function unique(rows, key, name) {
@@ -176,10 +187,26 @@ function evaluateMatch(match, toleranceMs, formal) {
     else if (!inside(group.covered, timeMs)) detail.outcome = "UNANNOTATED";
     else group.candidates.push({ id: prediction.id, timeMs, detail });
   }
+  const record = match.participantReview;
+  check(!formal || record, `Missing participant review: ${matchId}`);
+  let review = null;
+  if (record) {
+    check(text(record.recordRef) && Array.isArray(record.pairs), "Participant review needs a recordRef and pairs");
+    review = new Map();
+    const positiveIds = new Set(truthDetails.filter(t => t.visibility === "VISIBLE_CONTACT").map(t => t.id));
+    const predictionIds = new Set(predictionDetails.map(p => p.id));
+    for (const { truthId, predictionId, decision } of record.pairs) {
+      check(positiveIds.has(truthId) && predictionIds.has(predictionId)
+        && ["SAME_PAIR_AND_CONTEST","DIFFERENT","UNRESOLVED"].includes(decision), "Invalid participant decision");
+      if (!review.has(truthId)) review.set(truthId,new Map());
+      check(!review.get(truthId).has(predictionId), "Duplicate participant decision");
+      review.get(truthId).set(predictionId,decision);
+    }
+  }
   for (const group of groups.values()) {
     group.truth.sort(order);
     group.candidates.sort(order);
-    for (const [truth, candidate] of matchEvents(group.truth, group.candidates, toleranceMs)) {
+    for (const [truth, candidate] of matchEvents(group.truth, group.candidates, toleranceMs, review)) {
       const errorMs = Math.abs(truth.timeMs - candidate.timeMs);
       Object.assign(truth.detail, { outcome: "TP", candidateId: candidate.id, errorMs });
       Object.assign(candidate.detail, { outcome: "TP", truthId: truth.id, errorMs });
@@ -188,7 +215,7 @@ function evaluateMatch(match, toleranceMs, formal) {
       detail.outcome ??= group.ignored.find(event => event.startMs <= timeMs && timeMs < event.endMs)?.visibility ?? "FP";
     }
   }
-  return { matchId, split: match.split, metrics: metrics(truthDetails, predictionDetails),
+  return { matchId, split: match.split, participantReviewRef: record?.recordRef ?? null, metrics: metrics(truthDetails, predictionDetails),
     truth: truthDetails, predictions: predictionDetails, clips: [...clips.values()],
     reviewMedia: match.clips === undefined ? null : reviewMedia(groups, clips, truthDetails, predictionDetails) };
 }
