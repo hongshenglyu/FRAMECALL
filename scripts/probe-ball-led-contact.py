@@ -171,7 +171,7 @@ def length(intervals):
     return sum(b-a for a,b in union(intervals))
 
 
-def analyze(sample,region_status):
+def analyze(sample,region_status,region_builder=auto_regions):
     mid=sample["match"]
     pid=mid+"-P001"
     lo,hi=sample["start"],sample["end"]
@@ -201,7 +201,7 @@ def analyze(sample,region_status):
     plans={"A-cache":None,"A-local":[(0,None)]*len(frames)}
     if "runs" in sample:
         plans[region_status]=[manual_region(sample,f["timeMs"]/1000) for f in frames]
-    plans["D2"]=auto_regions(frames,balls)
+    plans["D2"]=region_builder(frames,balls)
     for name,regions in plans.items():
         events,evidence,method_counts=(baseline,[],{}) if regions is None else event_rows(frames,regions)
         unknown=ranges(frames,regions,lo,hi) if name in (region_status,"D2") else []
