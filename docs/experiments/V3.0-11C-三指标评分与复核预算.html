@@ -1,0 +1,397 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>11C · 三指标评分与人工复核预算</title><style>
+body{max-width:970px;margin:36px auto;padding:0 20px 40px;color:#202b30;font:16px/1.65 "Microsoft YaHei",sans-serif}h1,h2{line-height:1.28}h1{font-size:1.9rem}h2{font-size:1.3rem;margin-top:2em}figure{margin:1.5em 0}figure svg{width:100%;height:auto;max-width:780px}figcaption,small{color:#43545c}table{border-collapse:collapse;width:100%;font-size:.9rem;font-variant-numeric:tabular-nums}td,th{padding:.36em .6em;border-bottom:1px solid #cfd7da;text-align:right}td:first-child,th:first-child{text-align:left}th{background:#edf2f3}section{overflow-x:auto}code,pre{font-size:.9em}pre{white-space:pre-wrap}a{color:#155976}</style>
+<main><h1>三指标评分能为复核队列省下多少观看时间？</h1>
+<p><strong>保留 A，结束本轮算法探索，恢复正式实验主线。</strong>距离、接近速度及相对速度变化可以给运动线索排序。三场开发比赛没有显示出足以按分数筛掉普通接近、同时保住接触过程的区间。采用 0.50 后少看 2.68 个百分点，已有 14 条初标失去最后一个完整邻近单窗。提高到 0.60 可以少看 37.21 个百分点，但又使更多初标失去邻峰和过程画面。</p>
+<h2>样本与比较口径</h2>
+<p>2026-12-02，起点与远端均为 <code>09c3685</code>。复用 A 的 26,118 个组合候选、五个分段的源 PTS 及原固定窗口，核对五段原件均在且大小符合清单。开发场次顺序为 74AA、0587、152F，INITIAL 修订号为 110、130、152，已查分母分别为 4,492.532、4,658.524、3,974.086 秒。只读三场本人初标，含 264 条可见接触和 103 条困难未见接触争抢。正式开题将连续双人争抢作为标注单位，要求持证裁判复核和一对一评价。当前独立裁定不足以估计按分数区分真实接触的精度。</p>
+<p>按 A 合并后事件的峰值得分筛选。固定门槛含等号。预算组在各场全部候选内降序取前若干个，数量向下取整，同分按 eventId 字典序。所有原始分数、低分记录和回看入口均可追溯。各连续源轴上将保留的窗口与已查区间取交集后求并集；表列三场并集秒数之和及逐场占比的等权均值。只有实际只看优先队列才会产生所列节省，补看全部候选仍需 13,051.10 秒媒体时长。未测真人操作耗时。</p>
+<h2>评分阈值、观看成本与初标保留曲线</h2>
+<figure><svg xmlns:xlink="http://www.w3.org/1999/xlink" width="547.2pt" height="273.6pt" viewBox="0 0 547.2 273.6" xmlns="http://www.w3.org/2000/svg" version="1.1">
+ <metadata>
+  <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+   <cc:Work>
+    <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
+    <dc:format>image/svg+xml</dc:format>
+    <dc:creator>
+     <cc:Agent>
+      <dc:title>Matplotlib v3.11.1, https://matplotlib.org/</dc:title>
+     </cc:Agent>
+    </dc:creator>
+   </cc:Work>
+  </rdf:RDF>
+ </metadata>
+ <defs>
+  <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
+ </defs>
+ <g id="figure_1">
+  <g id="patch_1">
+   <path d="M 0 273.6
+L 547.2 273.6
+L 547.2 0
+L 0 0
+z
+" style="fill: #ffffff"/>
+  </g>
+  <g id="axes_1">
+   <g id="patch_2">
+    <path d="M 42.432857 238.047221
+L 544.19976 238.047221
+L 544.19976 3.00024
+L 42.432857 3.00024
+z
+" style="fill: #ffffff"/>
+   </g>
+   <g id="matplotlib.axis_1">
+    <g id="xtick_1">
+     <g id="line2d_1">
+      <defs>
+       <path id="mf11860a016" d="M 0 0
+L 0 3.5
+" style="stroke: #000000; stroke-width: 0.8"/>
+      </defs>
+      <g>
+       <use xlink:href="#mf11860a016" x="65.240444" y="238.047221" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_1">
+      <text style="font-size: 10px; font-family: 'Microsoft YaHei'; text-anchor: middle" x="65.240444" y="253.167338" transform="rotate(-0 65.240444 253.167338)">0.3</text>
+     </g>
+    </g>
+    <g id="xtick_2">
+     <g id="line2d_2">
+      <g>
+       <use xlink:href="#mf11860a016" x="179.278376" y="238.047221" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_2">
+      <text style="font-size: 10px; font-family: 'Microsoft YaHei'; text-anchor: middle" x="179.278376" y="253.167338" transform="rotate(-0 179.278376 253.167338)">0.4</text>
+     </g>
+    </g>
+    <g id="xtick_3">
+     <g id="line2d_3">
+      <g>
+       <use xlink:href="#mf11860a016" x="293.316309" y="238.047221" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_3">
+      <text style="font-size: 10px; font-family: 'Microsoft YaHei'; text-anchor: middle" x="293.316309" y="253.167338" transform="rotate(-0 293.316309 253.167338)">0.5</text>
+     </g>
+    </g>
+    <g id="xtick_4">
+     <g id="line2d_4">
+      <g>
+       <use xlink:href="#mf11860a016" x="407.354241" y="238.047221" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_4">
+      <text style="font-size: 10px; font-family: 'Microsoft YaHei'; text-anchor: middle" x="407.354241" y="253.167338" transform="rotate(-0 407.354241 253.167338)">0.6</text>
+     </g>
+    </g>
+    <g id="xtick_5">
+     <g id="line2d_5">
+      <g>
+       <use xlink:href="#mf11860a016" x="521.392174" y="238.047221" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_5">
+      <text style="font-size: 10px; font-family: 'Microsoft YaHei'; text-anchor: middle" x="521.392174" y="253.167338" transform="rotate(-0 521.392174 253.167338)">0.7</text>
+     </g>
+    </g>
+    <g id="text_6">
+     <text style="font-size: 10px; font-family: 'Microsoft YaHei'; text-anchor: middle" x="293.316309" y="268.06558" transform="rotate(-0 293.316309 268.06558)">A 事件峰值分数下限</text>
+    </g>
+   </g>
+   <g id="matplotlib.axis_2">
+    <g id="ytick_1">
+     <g id="line2d_6">
+      <path d="M 42.432857 238.047221
+L 544.19976 238.047221
+" clip-path="url(#p000511fb8e)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.22; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_7">
+      <defs>
+       <path id="m87571d3266" d="M 0 0
+L -3.5 0
+" style="stroke: #000000; stroke-width: 0.8"/>
+      </defs>
+      <g>
+       <use xlink:href="#m87571d3266" x="42.432857" y="238.047221" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_7">
+      <text style="font-size: 10px; font-family: 'Microsoft YaHei'; text-anchor: end" x="35.432857" y="242.10728" transform="rotate(-0 35.432857 242.10728)">0</text>
+     </g>
+    </g>
+    <g id="ytick_2">
+     <g id="line2d_8">
+      <path d="M 42.432857 193.276367
+L 544.19976 193.276367
+" clip-path="url(#p000511fb8e)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.22; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_9">
+      <g>
+       <use xlink:href="#m87571d3266" x="42.432857" y="193.276367" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_8">
+      <text style="font-size: 10px; font-family: 'Microsoft YaHei'; text-anchor: end" x="35.432857" y="197.336426" transform="rotate(-0 35.432857 197.336426)">20</text>
+     </g>
+    </g>
+    <g id="ytick_3">
+     <g id="line2d_10">
+      <path d="M 42.432857 148.505514
+L 544.19976 148.505514
+" clip-path="url(#p000511fb8e)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.22; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_11">
+      <g>
+       <use xlink:href="#m87571d3266" x="42.432857" y="148.505514" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_9">
+      <text style="font-size: 10px; font-family: 'Microsoft YaHei'; text-anchor: end" x="35.432857" y="152.565573" transform="rotate(-0 35.432857 152.565573)">40</text>
+     </g>
+    </g>
+    <g id="ytick_4">
+     <g id="line2d_12">
+      <path d="M 42.432857 103.73466
+L 544.19976 103.73466
+" clip-path="url(#p000511fb8e)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.22; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_13">
+      <g>
+       <use xlink:href="#m87571d3266" x="42.432857" y="103.73466" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_10">
+      <text style="font-size: 10px; font-family: 'Microsoft YaHei'; text-anchor: end" x="35.432857" y="107.794719" transform="rotate(-0 35.432857 107.794719)">60</text>
+     </g>
+    </g>
+    <g id="ytick_5">
+     <g id="line2d_14">
+      <path d="M 42.432857 58.963807
+L 544.19976 58.963807
+" clip-path="url(#p000511fb8e)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.22; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_15">
+      <g>
+       <use xlink:href="#m87571d3266" x="42.432857" y="58.963807" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_11">
+      <text style="font-size: 10px; font-family: 'Microsoft YaHei'; text-anchor: end" x="35.432857" y="63.023865" transform="rotate(-0 35.432857 63.023865)">80</text>
+     </g>
+    </g>
+    <g id="ytick_6">
+     <g id="line2d_16">
+      <path d="M 42.432857 14.192953
+L 544.19976 14.192953
+" clip-path="url(#p000511fb8e)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.22; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_17">
+      <g>
+       <use xlink:href="#m87571d3266" x="42.432857" y="14.192953" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_12">
+      <text style="font-size: 10px; font-family: 'Microsoft YaHei'; text-anchor: end" x="35.432857" y="18.253012" transform="rotate(-0 35.432857 18.253012)">100</text>
+     </g>
+    </g>
+    <g id="text_13">
+     <text style="font-size: 10px; font-family: 'Microsoft YaHei'; text-anchor: middle" x="11.30649" y="120.52373" transform="rotate(-90 11.30649 120.52373)">占比（%）</text>
+    </g>
+   </g>
+   <g id="line2d_18">
+    <path d="M 65.240444 15.446153
+L 179.278376 16.048227
+L 293.316309 21.451073
+L 407.354241 98.748098
+L 521.392174 174.120649
+" clip-path="url(#p000511fb8e)" style="fill: none; stroke: #155976; stroke-width: 2; stroke-linecap: square"/>
+    <defs>
+     <path id="mf58df7e2de" d="M 0 3
+C 0.795609 3 1.55874 2.683901 2.12132 2.12132
+C 2.683901 1.55874 3 0.795609 3 0
+C 3 -0.795609 2.683901 -1.55874 2.12132 -2.12132
+C 1.55874 -2.683901 0.795609 -3 0 -3
+C -0.795609 -3 -1.55874 -2.683901 -2.12132 -2.12132
+C -2.683901 -1.55874 -3 -0.795609 -3 0
+C -3 0.795609 -2.683901 1.55874 -2.12132 2.12132
+C -1.55874 2.683901 -0.795609 3 0 3
+z
+" style="stroke: #155976"/>
+    </defs>
+    <g clip-path="url(#p000511fb8e)">
+     <use xlink:href="#mf58df7e2de" x="65.240444" y="15.446153" style="fill: #155976; stroke: #155976"/>
+     <use xlink:href="#mf58df7e2de" x="179.278376" y="16.048227" style="fill: #155976; stroke: #155976"/>
+     <use xlink:href="#mf58df7e2de" x="293.316309" y="21.451073" style="fill: #155976; stroke: #155976"/>
+     <use xlink:href="#mf58df7e2de" x="407.354241" y="98.748098" style="fill: #155976; stroke: #155976"/>
+     <use xlink:href="#mf58df7e2de" x="521.392174" y="174.120649" style="fill: #155976; stroke: #155976"/>
+    </g>
+   </g>
+   <g id="line2d_19">
+    <path d="M 65.240444 15.040886
+L 179.278376 15.040886
+L 293.316309 20.128483
+L 407.354241 89.658975
+L 521.392174 165.124997
+" clip-path="url(#p000511fb8e)" style="fill: none; stroke: #b44f24; stroke-width: 2; stroke-linecap: square"/>
+    <defs>
+     <path id="m7d3c07e429" d="M 0 3
+C 0.795609 3 1.55874 2.683901 2.12132 2.12132
+C 2.683901 1.55874 3 0.795609 3 0
+C 3 -0.795609 2.683901 -1.55874 2.12132 -2.12132
+C 1.55874 -2.683901 0.795609 -3 0 -3
+C -0.795609 -3 -1.55874 -2.683901 -2.12132 -2.12132
+C -2.683901 -1.55874 -3 -0.795609 -3 0
+C -3 0.795609 -2.683901 1.55874 -2.12132 2.12132
+C -1.55874 2.683901 -0.795609 3 0 3
+z
+" style="stroke: #b44f24"/>
+    </defs>
+    <g clip-path="url(#p000511fb8e)">
+     <use xlink:href="#m7d3c07e429" x="65.240444" y="15.040886" style="fill: #b44f24; stroke: #b44f24"/>
+     <use xlink:href="#m7d3c07e429" x="179.278376" y="15.040886" style="fill: #b44f24; stroke: #b44f24"/>
+     <use xlink:href="#m7d3c07e429" x="293.316309" y="20.128483" style="fill: #b44f24; stroke: #b44f24"/>
+     <use xlink:href="#m7d3c07e429" x="407.354241" y="89.658975" style="fill: #b44f24; stroke: #b44f24"/>
+     <use xlink:href="#m7d3c07e429" x="521.392174" y="165.124997" style="fill: #b44f24; stroke: #b44f24"/>
+    </g>
+   </g>
+   <g id="line2d_20">
+    <path d="M 65.240444 159.189468
+L 179.278376 160.885333
+L 293.316309 171.060527
+L 407.354241 197.346445
+L 521.392174 218.544766
+" clip-path="url(#p000511fb8e)" style="fill: none; stroke: #54723b; stroke-width: 2; stroke-linecap: square"/>
+    <defs>
+     <path id="ma5cf02764f" d="M 0 3
+C 0.795609 3 1.55874 2.683901 2.12132 2.12132
+C 2.683901 1.55874 3 0.795609 3 0
+C 3 -0.795609 2.683901 -1.55874 2.12132 -2.12132
+C 1.55874 -2.683901 0.795609 -3 0 -3
+C -0.795609 -3 -1.55874 -2.683901 -2.12132 -2.12132
+C -2.683901 -1.55874 -3 -0.795609 -3 0
+C -3 0.795609 -2.683901 1.55874 -2.12132 2.12132
+C -1.55874 2.683901 -0.795609 3 0 3
+z
+" style="stroke: #54723b"/>
+    </defs>
+    <g clip-path="url(#p000511fb8e)">
+     <use xlink:href="#ma5cf02764f" x="65.240444" y="159.189468" style="fill: #54723b; stroke: #54723b"/>
+     <use xlink:href="#ma5cf02764f" x="179.278376" y="160.885333" style="fill: #54723b; stroke: #54723b"/>
+     <use xlink:href="#ma5cf02764f" x="293.316309" y="171.060527" style="fill: #54723b; stroke: #54723b"/>
+     <use xlink:href="#ma5cf02764f" x="407.354241" y="197.346445" style="fill: #54723b; stroke: #54723b"/>
+     <use xlink:href="#ma5cf02764f" x="521.392174" y="218.544766" style="fill: #54723b; stroke: #54723b"/>
+    </g>
+   </g>
+   <g id="patch_3">
+    <path d="M 42.432857 238.047221
+L 42.432857 3.00024
+" style="fill: none; stroke: #000000; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="patch_4">
+    <path d="M 544.19976 238.047221
+L 544.19976 3.00024
+" style="fill: none; stroke: #000000; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="patch_5">
+    <path d="M 42.432857 238.047221
+L 544.19976 238.047221
+" style="fill: none; stroke: #000000; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="patch_6">
+    <path d="M 42.432857 3.00024
+L 544.19976 3.00024
+" style="fill: none; stroke: #000000; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="legend_1">
+    <g id="patch_7">
+     <path d="M 48.032857 234.047221
+L 153.632857 234.047221
+Q 155.232857 234.047221 155.232857 232.447221
+L 155.232857 195.06769
+Q 155.232857 193.46769 153.632857 193.46769
+L 48.032857 193.46769
+Q 46.432857 193.46769 46.432857 195.06769
+L 46.432857 232.447221
+Q 46.432857 234.047221 48.032857 234.047221
+z
+" style="fill: #ffffff; opacity: 0.9; stroke: #cccccc; stroke-linejoin: miter"/>
+    </g>
+    <g id="line2d_21">
+     <path d="M 49.632857 200.55144
+L 57.632857 200.55144
+L 65.632857 200.55144
+" style="fill: none; stroke: #155976; stroke-width: 2; stroke-linecap: square"/>
+     <g>
+      <use xlink:href="#mf58df7e2de" x="57.632857" y="200.55144" style="fill: #155976; stroke: #155976"/>
+     </g>
+    </g>
+    <g id="text_14">
+     <text style="font-size: 8px; font-family: 'Microsoft YaHei'; text-anchor: start" x="72.032857" y="203.35144" transform="rotate(-0 72.032857 203.35144)">观看占比（三场等权）</text>
+    </g>
+    <g id="line2d_22">
+     <path d="M 49.632857 213.277533
+L 57.632857 213.277533
+L 65.632857 213.277533
+" style="fill: none; stroke: #b44f24; stroke-width: 2; stroke-linecap: square"/>
+     <g>
+      <use xlink:href="#m7d3c07e429" x="57.632857" y="213.277533" style="fill: #b44f24; stroke: #b44f24"/>
+     </g>
+    </g>
+    <g id="text_15">
+     <text style="font-size: 8px; font-family: 'Microsoft YaHei'; text-anchor: start" x="72.032857" y="216.077533" transform="rotate(-0 72.032857 216.077533)">有邻峰 / 264</text>
+    </g>
+    <g id="line2d_23">
+     <path d="M 49.632857 226.019877
+L 57.632857 226.019877
+L 65.632857 226.019877
+" style="fill: none; stroke: #54723b; stroke-width: 2; stroke-linecap: square"/>
+     <g>
+      <use xlink:href="#ma5cf02764f" x="57.632857" y="226.019877" style="fill: #54723b; stroke: #54723b"/>
+     </g>
+    </g>
+    <g id="text_16">
+     <text style="font-size: 8px; font-family: 'Microsoft YaHei'; text-anchor: start" x="72.032857" y="228.819877" transform="rotate(-0 72.032857 228.819877)">完整单窗 / 264</text>
+    </g>
+   </g>
+  </g>
+ </g>
+ <defs>
+  <clipPath id="p000511fb8e">
+   <rect x="42.432857" y="3.00024" width="501.766903" height="235.046981"/>
+  </clipPath>
+ </defs>
+</svg>
+<figcaption>点为五个实测门槛；连线帮助阅读。邻峰和完整单窗曲线的分母均为全部 264 条可见接触初标。</figcaption></figure>
+<section><table><thead><tr><th>规则</th><th>保留候选</th><th>观看秒数</th><th>观看占比</th><th>有邻峰 / 264</th><th>完整单窗 / 264</th><th>新增丢失<br>邻峰 / 完整</th><th>未见接触<br>有邻峰 / 103</th></tr></thead><tbody><tr><td>A（≥0.30）</td><td>26,118</td><td>13,051.10</td><td>99.44%</td><td>263</td><td>93</td><td>0 / 0</td><td>103</td></tr>
+<tr><td>≥0.40</td><td>23,239</td><td>13,015.68</td><td>99.17%</td><td>263</td><td>91</td><td>0 / 2</td><td>103</td></tr>
+<tr><td>≥0.50</td><td>14,779</td><td>12,696.40</td><td>96.76%</td><td>257</td><td>79</td><td>6 / 14</td><td>99</td></tr>
+<tr><td>≥0.60</td><td>3,262</td><td>8,101.24</td><td>62.23%</td><td>175</td><td>48</td><td>88 / 45</td><td>83</td></tr>
+<tr><td>≥0.70</td><td>1,048</td><td>3,676.98</td><td>28.56%</td><td>86</td><td>23</td><td>177 / 70</td><td>50</td></tr>
+<tr><td>前 10%</td><td>2,611</td><td>7,432.08</td><td>56.68%</td><td>164</td><td>44</td><td>99 / 49</td><td>73</td></tr>
+<tr><td>前 25%</td><td>6,529</td><td>11,134.82</td><td>84.88%</td><td>222</td><td>64</td><td>41 / 29</td><td>92</td></tr>
+<tr><td>前 50%</td><td>13,058</td><td>12,620.83</td><td>96.18%</td><td>252</td><td>76</td><td>11 / 17</td><td>98</td></tr></tbody></table></section>
+<p>可见接触以首次接触为锚，未见接触以争抢起点为锚；仅在同一连续轴已查范围内取 ±2 秒峰。完整要求同一邻近候选的一扇原片窗口容纳初标起止。新增丢失按同一初标与 A 配对，失去邻峰与失去完整窗两项可重叠。观看秒数以原片定位窗口计。<a href="V3.0-11C-复核预算.csv">逐场结果表（24 行）</a></p>
+<p><strong>为什么不再寻找两个门槛之间的“甜点”？</strong>观看占比的暂定目标是至多 79.44%。等于或低于 0.50 的门槛都至少要看 96.76%；高于 0.50 只会再删窗口，完整邻近单窗至少减少 14/264，即 5.30 个百分点。同理，逐场保留前 50% 已少 17 个完整窗（6.44 个百分点），观看占比仍为 96.18%。因为每种策略内部的保留集合嵌套，在原窗口和初标代理口径下，两类策略的中间取值也无法兼顾这两项目标。每场新增丢失已裁定接触至多 1 个、全部正式正例完整覆盖下降至多 5 个百分点，两项仍待独立裁定。这里没有重放新的生成门槛；生成前调门槛会改变配对支持、事件合并和窗口。</p>
+<h2>分数中有什么证据</h2>
+<p>五个分数段 [0.30,0.40)、[0.40,0.50)、[0.50,0.60)、[0.60,0.70)、≥0.70 各有 2,879、8,460、11,517、2,214、1,048 个候选。按同一峰帧分解，距离、接近速度、相对速度变化的平均加权贡献为 0.440、0.050、0.021。原权重为 0.55、0.25、0.20。15,008 个峰两项运动均缺，4,184 个只有接近速度，6,926 个两项均有。缺项按 A 计零；已观测到的零值另计。单凭距离最多得 0.55，因此 0.60 以上筛出了至少有运动贡献的一批峰。</p>
+<table><thead><tr><th>匹配层次</th><th>74AA</th><th>0587</th><th>152F</th></tr></thead><tbody>
+<tr><td>全部候选，分数中位数 [Q1,Q3]</td><td>.500 [.456,.533]</td><td>.510 [.475,.543]</td><td>.513 [.472,.555]</td></tr>
+<tr><td>可见接触过程内最高峰，分数中位数 [Q1,Q3]</td><td>.632 [.546,.686]</td><td>.664 [.601,.724]</td><td>.707 [.664,.756]</td></tr>
+<tr><td>未见接触过程内最高峰，同一统计</td><td>.682 [.504,.723]</td><td>.686 [.593,.761]</td><td>.655 [.570,.727]</td></tr>
+<tr><td>峰值配对连续支持中位数（毫秒）<br>全部 / 可见接触过程 / 未见接触过程</td><td>118 / 151 / 200</td><td>100 / 167 / 201</td><td>100 / 267 / 233</td></tr></tbody></table>
+<p>过程比较取初标起止内最高的任意峰，两类分别有 79/80、83/83、101/101 和 17/18、41/41、43/44 个过程内有峰。连续支持仅取包含该峰的同对连续证据区间末帧减首帧。两类分布大幅重叠，分数及支持时长的中位数排序在第三场反转。两项运动贡献可以来自正常追跑；长争抢、多人并发也会增加抽到高峰的机会。初标范围以外的候选保留为未核样本。</p>
+<h2>原片能否指认评分所指的双方</h2>
+<p>用两场原片按源 PTS 解码六个峰及各自前后三帧位置，叠加原轨迹对的框核查。74AA 的 <strong>235.663 秒（0.5234）</strong>框住蓝、黑双方，可沿两人相对位置跟到初标首次接触 235.863 秒，和初标衣色线索一致；号码在这些帧里不能独立辨清。<strong>2947.073 秒（0.5434）</strong>两框则罩住右侧蹲地蓝衣人的位置，原争抢在另一处；错配峰的分数反而更高，连续支持 450 毫秒，前一例只有 50 毫秒。较早的 2946.523 秒（0.6278）指向持球人群，具体两人仍有遮挡。</p>
+<p>381.666 秒的困难未见接触初标，起点峰（0.5042）两框重叠在左侧蓝衣人；383.016 秒另一峰（0.4794）才转向右侧追跑人群。152F 的 752.143 秒（0.4590）近景同时有逼近的双人和后景腿部，跟踪框前后指向不稳定。两例均保留主体不确定性。按时间给峰贴正负标签，会把这些差异抹平。</p>
+<p>对 235.663 秒主体一致线索和 2947.073 秒错配线索，A、0.40、0.50、前 50% 均保留两者；前 25% 只保留错配峰；0.60、0.70 和前 10% 均舍弃两者。每个配置实际保留的核查案例 ID 见 CSV 的 caseIds。完整窗也可能来自第三个峰，例如 0.40 保留 235.663 秒，却使 235.863 秒初标失去最后一个完整窗。0.50 和前 50% 均使 74AA 314.656 秒失去邻峰；0.60、0.70、前 10%、前 25% 均使该场 194.913 秒失去邻峰。本机明细列出每组全部新增损失的源 PTS 及初标引用。</p>
+<h2>93 个完整窗口说明了什么</h2>
+<p>264 条可见接触初标中，1 条自 A 起就无邻峰，另有 170 条虽有邻峰却没有一扇完整单窗。在每条的邻峰中选首尾缺失之和最小的一窗（同分优先更近的峰，然后按 ID 排序），27 条仅缺开头，70 条仅缺结尾，73 条两头均缺。170 条的缺失总量中位数为 1.47 秒，其争抢时长中位数为 5.89 秒。A 按候选证据起止前扩 1.5 秒、后扩 2 秒；轨迹短、峰偏后或主体错配时，窗口可能只包含争抢中段。全场并集接近 100% 与单条线索能否完整回看是两个不同问题。</p>
+<p><strong>最小改进建议：</strong>正式复核时保留原单窗，允许裁判从该窗直接回到同段原片向前、向后补看，分别记录补看秒数与原窗完整性。优先抽看缺尾的 143 条（含双端缺失）。后续若验证自动扩窗，应固定候选与得分，只在主体一致的案例上检验恢复了多少完整过程和增加了多少观看时长。</p>
+<h2>复现及停止点</h2>
+<p>仓库根目录用 Python 3.11 与 Matplotlib，指定新的本机输出目录。脚本输出公开统计 CSV、曲线 SVG 和仅供本地复查的 details.json（含完整新增损失、各场分布和截断明细）。图嵌入本报告，可离线打开。<a href="../../scripts/analyze-contact-review-budget.py">分析脚本</a></p>
+<pre>python -B -X utf8 scripts/analyze-contact-review-budget.py storage/experiments/11c-rerun</pre>
+<p>此次没有可推荐冻结或带入验证集选参的额外筛选门槛。下一主线是持证裁判独立补漏与裁定，确认主体及争抢过程后冻结评价协议，再依开题实施距离对照、三指标组合和两项消融。建议独立验收重点复核上述嵌套集合判断及主体排序反例。</p></main></html>
