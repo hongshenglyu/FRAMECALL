@@ -19,7 +19,7 @@ EXTRA = (("74AA",301,307),("74AA",324,330),("74AA",793,802),
 CHECK = {("74AA",793), ("0587",668), ("152F",450)}
 
 
-def load_windows():
+def load_windows(only=None):
     windows = {}
     for folder in FOLDERS:
         summary = pilot["read"](STORE / folder / "summary.json")
@@ -32,12 +32,16 @@ def load_windows():
             lo, hi = int(spec["start"]), int(spec["end"])
             if folder == "v32-extra":
                 assert (short,lo,hi) in EXTRA
+            if only is not None and (short,lo) not in only:
+                continue
             assert (short,lo) not in windows
             ball = list(pilot["rows"](STORE / folder / (spec["sample"] + ".jsonl")))
             windows[(short,lo)] = dict(mid=mid, part=spec["partId"], lo=lo, hi=hi,
                 folder=folder, frames=[], ball=ball)
     for mid, cache in pilot["runs"].items():
         group = [w for w in windows.values() if w["mid"]==mid]
+        if not group:
+            continue
         end = max(w["hi"] for w in group)
         for frame in pilot["rows"](STORE / cache / group[0]["part"] / "tracks.jsonl"):
             t = frame["timeMs"]/1000
@@ -161,7 +165,7 @@ def hypotheses(i,j,players,ages,observed,times):
     return proposals,reason
 
 
-def establish(frames,ballrows):
+def establish(frames,ballrows,propose=hypotheses):
     times = [f["timeMs"]/1000 for f in frames]
     players,blocks,ages = position_rows(frames)
     readings = [ball_observation(row,p[1]) for row,p in zip(ballrows,players,strict=True)]
@@ -191,7 +195,7 @@ def establish(frames,ballrows):
         for side in ([j for j in linked if j<i],[j for j in linked if j>i]):
             if side:
                 j=min(side,key=lambda v:abs(abs(times[v]-times[i])-.36))
-                proposals,reason=hypotheses(i,j,players,ages,observed,times)
+                proposals,reason=propose(i,j,players,ages,observed,times)
                 opts.extend(proposals)
                 why.append(reason)
         rec["anchor"]=ball["box"]
