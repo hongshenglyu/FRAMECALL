@@ -165,7 +165,7 @@ def review():
     (folder / "index.html").write_text(template.replace("__FRAMES__", json.dumps(pilot)), encoding="utf8")
 
 
-def run(group, *, folder=None, clips=None):
+def run(group, *, folder=None, clips=None, cached=None):
     (OUT / "settings").mkdir(exist_ok=True)
     os.environ["YOLO_CONFIG_DIR"] = str(OUT / "settings")
     os.environ.setdefault("YOLO_AUTOINSTALL", "false")
@@ -193,6 +193,8 @@ def run(group, *, folder=None, clips=None):
                             available=psutil.virtual_memory().available))
 
     times, shapes, counts = [], set(), []
+    cached = cached or {}
+    reused = 0
     total_start = time.perf_counter()
     result = dict(status="FAILED", model=weights, imgsz=size, half=half)
     try:
@@ -220,19 +222,24 @@ def run(group, *, folder=None, clips=None):
         with (folder / "detections.jsonl").open("x", encoding="utf8") as output:
             for clip in clips:
                 digest = hashlib.sha256()
-                for index, (row, image) in enumerate(decode(clip["frames"], contiguous=not subset)):
+                for index, (row, image) in enumerate(decode(clip["frames"], contiguous=clip.get("contiguous", not subset))):
                     if index == 0 and not subset:
                         for _ in range(5):
                             model.predict(image, **predict)
                         sample()
                     digest.update(image)
-                    torch.cuda.synchronize()
-                    start = time.perf_counter()
-                    prediction = model.predict(image, **predict)[0]
-                    torch.cuda.synchronize()
-                    times.append(time.perf_counter() - start)
-                    assert prediction.boxes.data.is_cuda
-                    boxes = prediction.boxes.data.cpu().tolist()
+                    frame_key = tuple(row[k] for k in KEYS)
+                    if frame_key in cached:
+                        boxes = cached[frame_key]["boxes"]
+                        reused += 1
+                    else:
+                        torch.cuda.synchronize()
+                        start = time.perf_counter()
+                        prediction = model.predict(image, **predict)[0]
+                        torch.cuda.synchronize()
+                        times.append(time.perf_counter() - start)
+                        assert prediction.boxes.data.is_cuda
+                        boxes = prediction.boxes.data.cpu().tolist()
                     counts.append(len(boxes))
                     output.write(json.dumps(dict(row, boxes=boxes)) + "\n")
                     if time.perf_counter() - last_sample >= 1:
@@ -248,7 +255,7 @@ def run(group, *, folder=None, clips=None):
         result["error"] = f"{type(exc).__name__}: {exc}"
         raise
     finally:
-        result.update(frames=len(times), boxes=sum(counts), zero=counts.count(0), seconds=sum(times),
+        result.update(frames=len(counts), inferred=len(times), reused=reused, boxes=sum(counts), zero=counts.count(0), seconds=sum(times),
                       elapsed=time.perf_counter()-total_start, shapes=sorted(shapes), samples=samples)
         if times:
             result.update(medianMs=float(np.median(times)*1000), p95Ms=float(np.percentile(times,95)*1000))

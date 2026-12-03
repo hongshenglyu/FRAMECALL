@@ -29,14 +29,14 @@ def iou(a, b):
     return intersection / union
 
 
-def match(truth, boxes):
+def match(truth, boxes, *, threshold=.5):
     choices = []
     for label in LABELS:
         candidates = [None]
         if truth[label] != "UNKNOWN":
             for j, box in enumerate(boxes):
                 overlap = iou(truth[label], box)
-                if overlap >= .5:
+                if overlap >= threshold:
                     candidates.append((j, overlap))
         choices.append(candidates)
     best, score = {}, (0, 0)
