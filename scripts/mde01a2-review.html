@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FRAMECALL · 争抢主体核查</title>
+<style>
+*{box-sizing:border-box}body{max-width:1160px;margin:22px auto;padding:0 16px;font:16px/1.5 "Microsoft YaHei",sans-serif;color:#182932;background:#fafbf8}
+h1{font-size:24px}label,button,select{font:inherit}button,select{padding:5px 10px}button[aria-pressed=true]{background:#194751;color:white}video{display:block;width:100%;max-height:66vh;background:#111;margin:10px 0}
+.controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center}output{font-variant-numeric:tabular-nums}small{color:#495962}a{color:#155569}
+</style>
+<h1>争抢主体核查</h1>
+<p>先看无框原片，判断清晰度。再切换到轨迹画面，用逐帧按钮核对双方 ID 和换号时刻。</p>
+<div class="controls"><label>事件 <select id="cases"></select></label>
+<button id="raw">无框原片</button><button id="ids">Track ID 叠框</button></div>
+<video id="video" controls preload="auto" playsinline></video>
+<div class="controls"><button id="prev">上一帧</button><button id="next">下一帧</button><output id="position"></output></div>
+<p><small id="source"></small></p>
+<p><a href="mde01a2-subject-review.csv">32 行人工核查表</a> · <strong id="sheetrow"></strong><br>
+请用 Excel 或表格软件编辑本目录中的原 CSV，按事件编号填写四列并保存为 UTF-8 CSV。时间段用播放器下方的原片秒数。</p>
+<details><summary>填写格式</summary><p>示例（虚构） <code>101+204 @ 125.100–125.400s</code>。多个配对或换号分段可用分号隔开。整段可确认同一对时只填两个 ID；无法指认填 UNKNOWN。</p>
+<p>清晰度选 NEAR_CLEAR、FAR_OR_SLIGHT、INSUFFICIENT_VIEW 或 UNKNOWN。换号选 YES、NO 或 UNKNOWN。备注简记动作或遮挡。</p></details>
+<script>
+const items=__CASES__;
+const el=id=>document.getElementById(id);
+const menu=el('cases'), video=el('video');
+for(const [i,c] of items.entries())menu.add(new Option((i+1)+' / '+items.length+'　'+c.id,String(i)));
+let current, mode, ticks, requested=0;
+function frameIndex(){
+ const t=video.currentTime+0.00001;
+ let i=ticks.length-1;
+ while(i>0 && ticks[i]>t)i--;
+ return i;
+}
+function display(){
+ const i=frameIndex();
+ el('position').textContent='第 '+(i+1)+' / '+ticks.length+' 帧　原片 '+(current.pts[i]*current.tick).toFixed(3)+' 秒　PTS '+current.pts[i];
+}
+function seekFrame(i){
+ i=Math.max(0,Math.min(i,ticks.length-1));
+ const end=i+1<ticks.length?ticks[i+1]:video.duration;
+ video.currentTime=ticks[i]+Math.max(0,Math.min(.001,(end-ticks[i])/2));
+}
+function loadView(newMode, resume=0){
+ mode=newMode;requested=resume;
+ el('raw').setAttribute('aria-pressed', String(!mode));el('ids').setAttribute('aria-pressed',String(mode));
+ video.pause();video.src=current.id+(mode?'-ids.mp4':'-source.mp4');
+}
+function select(){
+ current=items[menu.selectedIndex];ticks=current.pts.map(p=>(p-current.pts[0])*current.tick);
+ el('source').textContent=current.part+'　分段 '+current.seg+'　核查区间 '+(current.lo*current.tick).toFixed(3)+'–'+(current.hi*current.tick).toFixed(3)+' 秒';
+ el('sheetrow').textContent='本条为表格第 '+(menu.selectedIndex+2)+' 行（'+current.id+'）';
+ loadView(false);
+}
+function step(d){if(video.readyState<2)return;video.pause();seekFrame(frameIndex()+d)}
+el('prev').onclick=()=>step(-1);el('next').onclick=()=>step(1);
+el('raw').onclick=()=>{if(mode)loadView(false,frameIndex())};el('ids').onclick=()=>{if(!mode)loadView(true,frameIndex())};
+menu.onchange=select;video.onloadedmetadata=()=>{seekFrame(requested);display()};
+video.ontimeupdate=display;video.onseeked=display;select();
+</script></html>
