@@ -1,0 +1,53 @@
+{
+  "intervals": {
+    "74AA": [
+      [
+        "design",
+        195,
+        330
+      ],
+      [
+        "check",
+        730,
+        865
+      ]
+    ],
+    "0587": [
+      [
+        "design",
+        570,
+        705
+      ],
+      [
+        "check",
+        1140,
+        1275
+      ]
+    ],
+    "152F": [
+      [
+        "design",
+        730,
+        865
+      ],
+      [
+        "check",
+        1070,
+        1205
+      ]
+    ]
+  },
+  "contextSeconds": 4,
+  "short": {
+    "minSpanMs": 120,
+    "maxDistance": 0.42,
+    "minDistanceExcursion": 0.15,
+    "minClosing": 0.6,
+    "minChange": 0.9
+  },
+  "sustained": {
+    "maxDistance": 0.34,
+    "minSpanMs": 400,
+    "minRelativeExcursion": 0.1
+  }
+}
