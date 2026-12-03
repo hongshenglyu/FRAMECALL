@@ -165,7 +165,7 @@ def review():
     (folder / "index.html").write_text(template.replace("__FRAMES__", json.dumps(pilot)), encoding="utf8")
 
 
-def run(group):
+def run(group, *, folder=None, clips=None):
     (OUT / "settings").mkdir(exist_ok=True)
     os.environ["YOLO_CONFIG_DIR"] = str(OUT / "settings")
     os.environ.setdefault("YOLO_AUTOINSTALL", "false")
@@ -177,7 +177,10 @@ def run(group):
     torch.set_num_threads(2)
     weights, size, half = PLAN["models"][group]
     path = (ROOT / "models/yolo/v8.3.0" if weights == "yolov8n" else OUT / "weights") / f"{weights}.pt"
-    folder = OUT / group
+    subset = clips is not None
+    folder = folder or OUT / group
+    if clips is None:
+        clips = read(OUT / "source-frames.json")
     folder.mkdir()
     samples = []
     process = psutil.Process()
@@ -215,10 +218,10 @@ def run(group):
         predict = dict(PLAN["predict"], imgsz=size, half=half)
         last_sample = 0
         with (folder / "detections.jsonl").open("x", encoding="utf8") as output:
-            for clip in read(OUT / "source-frames.json"):
+            for clip in clips:
                 digest = hashlib.sha256()
-                for index, (row, image) in enumerate(decode(clip["frames"], contiguous=True)):
-                    if index == 0:
+                for index, (row, image) in enumerate(decode(clip["frames"], contiguous=not subset)):
+                    if index == 0 and not subset:
                         for _ in range(5):
                             model.predict(image, **predict)
                         sample()
@@ -235,7 +238,8 @@ def run(group):
                     if time.perf_counter() - last_sample >= 1:
                         sample()
                         last_sample = time.perf_counter()
-                assert digest.hexdigest() == clip["bgrSha256"], clip["purpose"]
+                if not subset:
+                    assert digest.hexdigest() == clip["bgrSha256"], clip["purpose"]
                 print(group, clip["purpose"], len(counts), flush=True)
         assert shapes
         result.update(status="COMPLETED", allocated=torch.cuda.max_memory_allocated(),
