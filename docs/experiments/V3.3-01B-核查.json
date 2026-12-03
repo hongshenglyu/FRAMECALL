@@ -1,0 +1,485 @@
+{
+  "0587": {
+    "confusion": {
+      "TEAM_B": {
+        "TEAM_A": 1,
+        "TEAM_B": 3,
+        "UNKNOWN": 5
+      },
+      "TEAM_A": {
+        "TEAM_A": 4,
+        "UNKNOWN": 6
+      },
+      "UNRESOLVED": {
+        "REFEREE": 2,
+        "UNKNOWN": 2
+      },
+      "REFEREE": {
+        "REFEREE": 1
+      }
+    },
+    "prototypes": {
+      "TEAM_A": [
+        144.0,
+        130.0,
+        115.0
+      ],
+      "TEAM_B": [
+        109.0,
+        139.0,
+        160.0
+      ],
+      "REFEREE": [
+        21.0,
+        130.0,
+        121.0
+      ]
+    },
+    "subjects": {
+      "P": [
+        {
+          "case": "check-0587",
+          "view": "CLEAR",
+          "initial": "VISIBLE_CONTACT",
+          "type": "SOURCE_CHECK",
+          "A": true,
+          "process": true,
+          "trigger": true
+        }
+      ],
+      "T": [
+        {
+          "case": "check-0587",
+          "view": "CLEAR",
+          "initial": "VISIBLE_CONTACT",
+          "type": "SOURCE_CHECK",
+          "A": true,
+          "process": true,
+          "trigger": true
+        }
+      ],
+      "R": [
+        {
+          "case": "check-0587",
+          "view": "CLEAR",
+          "initial": "VISIBLE_CONTACT",
+          "type": "SOURCE_CHECK",
+          "A": true,
+          "process": true,
+          "trigger": true
+        }
+      ]
+    },
+    "subjectRelations": {
+      "check-0587": {
+        "UNKNOWN": 13
+      }
+    },
+    "removed": 0
+  },
+  "152F": {
+    "confusion": {
+      "TEAM_B": {
+        "TEAM_B": 7,
+        "UNKNOWN": 1
+      },
+      "REFEREE": {
+        "UNKNOWN": 3
+      },
+      "TEAM_A": {
+        "TEAM_A": 3,
+        "UNKNOWN": 3
+      },
+      "UNKNOWN": {
+        "UNKNOWN": 2,
+        "TEAM_A": 1,
+        "REFEREE": 1
+      },
+      "UNRESOLVED": {
+        "REFEREE": 1,
+        "UNKNOWN": 2
+      }
+    },
+    "prototypes": {
+      "TEAM_B": [
+        207.0,
+        130.0,
+        119.0
+      ],
+      "TEAM_A": [
+        161.0,
+        126.0,
+        112.0
+      ],
+      "REFEREE": [
+        103.0,
+        128.0,
+        129.0
+      ]
+    },
+    "subjects": {
+      "P": [
+        {
+          "case": "C06",
+          "view": "ID_UNSTABLE",
+          "initial": "VISIBLE_CONTACT",
+          "type": "RECEPTION",
+          "A": true,
+          "process": false,
+          "trigger": false
+        },
+        {
+          "case": "C07",
+          "view": "CLEAR",
+          "initial": "VISIBLE_CONTACT",
+          "type": "CONTROL",
+          "A": true,
+          "process": true,
+          "trigger": true
+        },
+        {
+          "case": "C08",
+          "view": "CLEAR",
+          "initial": "NO_VISIBLE_CONTACT",
+          "type": "RECEPTION",
+          "A": true,
+          "process": true,
+          "trigger": false
+        },
+        {
+          "case": "C17",
+          "view": "CLEAR",
+          "initial": "NO_VISIBLE_CONTACT",
+          "type": "CONTROL",
+          "A": true,
+          "process": false,
+          "trigger": false
+        },
+        {
+          "case": "C22",
+          "view": "CLEAR",
+          "initial": "NO_REFERENCE",
+          "type": "UNRELATED",
+          "A": false,
+          "process": false,
+          "trigger": false
+        },
+        {
+          "case": "check-152F",
+          "view": "CLEAR",
+          "initial": "VISIBLE_CONTACT",
+          "type": "SOURCE_CHECK",
+          "A": true,
+          "process": true,
+          "trigger": true
+        }
+      ],
+      "T": [
+        {
+          "case": "C06",
+          "view": "ID_UNSTABLE",
+          "initial": "VISIBLE_CONTACT",
+          "type": "RECEPTION",
+          "A": true,
+          "process": false,
+          "trigger": false
+        },
+        {
+          "case": "C07",
+          "view": "CLEAR",
+          "initial": "VISIBLE_CONTACT",
+          "type": "CONTROL",
+          "A": true,
+          "process": true,
+          "trigger": true
+        },
+        {
+          "case": "C08",
+          "view": "CLEAR",
+          "initial": "NO_VISIBLE_CONTACT",
+          "type": "RECEPTION",
+          "A": true,
+          "process": true,
+          "trigger": false
+        },
+        {
+          "case": "C17",
+          "view": "CLEAR",
+          "initial": "NO_VISIBLE_CONTACT",
+          "type": "CONTROL",
+          "A": true,
+          "process": false,
+          "trigger": false
+        },
+        {
+          "case": "C22",
+          "view": "CLEAR",
+          "initial": "NO_REFERENCE",
+          "type": "UNRELATED",
+          "A": false,
+          "process": false,
+          "trigger": false
+        },
+        {
+          "case": "check-152F",
+          "view": "CLEAR",
+          "initial": "VISIBLE_CONTACT",
+          "type": "SOURCE_CHECK",
+          "A": true,
+          "process": true,
+          "trigger": true
+        }
+      ],
+      "R": [
+        {
+          "case": "C06",
+          "view": "ID_UNSTABLE",
+          "initial": "VISIBLE_CONTACT",
+          "type": "RECEPTION",
+          "A": true,
+          "process": false,
+          "trigger": false
+        },
+        {
+          "case": "C07",
+          "view": "CLEAR",
+          "initial": "VISIBLE_CONTACT",
+          "type": "CONTROL",
+          "A": true,
+          "process": true,
+          "trigger": true
+        },
+        {
+          "case": "C08",
+          "view": "CLEAR",
+          "initial": "NO_VISIBLE_CONTACT",
+          "type": "RECEPTION",
+          "A": true,
+          "process": true,
+          "trigger": false
+        },
+        {
+          "case": "C17",
+          "view": "CLEAR",
+          "initial": "NO_VISIBLE_CONTACT",
+          "type": "CONTROL",
+          "A": true,
+          "process": false,
+          "trigger": false
+        },
+        {
+          "case": "C22",
+          "view": "CLEAR",
+          "initial": "NO_REFERENCE",
+          "type": "UNRELATED",
+          "A": false,
+          "process": false,
+          "trigger": false
+        },
+        {
+          "case": "check-152F",
+          "view": "CLEAR",
+          "initial": "VISIBLE_CONTACT",
+          "type": "SOURCE_CHECK",
+          "A": true,
+          "process": true,
+          "trigger": true
+        }
+      ]
+    },
+    "subjectRelations": {
+      "C06": {
+        "UNKNOWN": 10
+      },
+      "C07": {
+        "OPPONENT": 26
+      },
+      "C08": {
+        "UNKNOWN": 11
+      },
+      "C17": {
+        "UNKNOWN": 41
+      },
+      "C22": {
+        "UNKNOWN": 12,
+        "OPPONENT": 18
+      },
+      "check-152F": {
+        "UNKNOWN": 19
+      }
+    },
+    "removed": 0
+  },
+  "74AA": {
+    "confusion": {
+      "TEAM_A": {
+        "UNKNOWN": 6,
+        "TEAM_A": 2,
+        "TEAM_B": 1
+      },
+      "REFEREE": {
+        "REFEREE": 2
+      },
+      "TEAM_B": {
+        "UNKNOWN": 5,
+        "TEAM_B": 2
+      },
+      "UNRESOLVED": {
+        "UNKNOWN": 3,
+        "TEAM_B": 2
+      },
+      "UNKNOWN": {
+        "UNKNOWN": 1
+      }
+    },
+    "prototypes": {
+      "TEAM_A": [
+        141.0,
+        129.0,
+        105.0
+      ],
+      "TEAM_B": [
+        46.0,
+        132.0,
+        137.0
+      ],
+      "REFEREE": [
+        208.5,
+        120.0,
+        191.5
+      ]
+    },
+    "subjects": {
+      "P": [
+        {
+          "case": "C02",
+          "view": "CLEAR",
+          "initial": "VISIBLE_CONTACT",
+          "type": "CONTROL",
+          "A": true,
+          "process": false,
+          "trigger": false
+        },
+        {
+          "case": "C21",
+          "view": "CLEAR",
+          "initial": "NO_REFERENCE",
+          "type": "UNRELATED",
+          "A": true,
+          "process": false,
+          "trigger": false
+        },
+        {
+          "case": "C11",
+          "view": "CLEAR",
+          "initial": "NO_VISIBLE_CONTACT",
+          "type": "CONTROL",
+          "A": false,
+          "process": false,
+          "trigger": false
+        },
+        {
+          "case": "C12",
+          "view": "CLEAR",
+          "initial": "VISIBLE_CONTACT",
+          "type": "CONTROL",
+          "A": true,
+          "process": true,
+          "trigger": false
+        }
+      ],
+      "T": [
+        {
+          "case": "C02",
+          "view": "CLEAR",
+          "initial": "VISIBLE_CONTACT",
+          "type": "CONTROL",
+          "A": true,
+          "process": false,
+          "trigger": false
+        },
+        {
+          "case": "C21",
+          "view": "CLEAR",
+          "initial": "NO_REFERENCE",
+          "type": "UNRELATED",
+          "A": true,
+          "process": false,
+          "trigger": false
+        },
+        {
+          "case": "C11",
+          "view": "CLEAR",
+          "initial": "NO_VISIBLE_CONTACT",
+          "type": "CONTROL",
+          "A": false,
+          "process": false,
+          "trigger": false
+        },
+        {
+          "case": "C12",
+          "view": "CLEAR",
+          "initial": "VISIBLE_CONTACT",
+          "type": "CONTROL",
+          "A": true,
+          "process": true,
+          "trigger": false
+        }
+      ],
+      "R": [
+        {
+          "case": "C02",
+          "view": "CLEAR",
+          "initial": "VISIBLE_CONTACT",
+          "type": "CONTROL",
+          "A": true,
+          "process": false,
+          "trigger": false
+        },
+        {
+          "case": "C21",
+          "view": "CLEAR",
+          "initial": "NO_REFERENCE",
+          "type": "UNRELATED",
+          "A": true,
+          "process": false,
+          "trigger": false
+        },
+        {
+          "case": "C11",
+          "view": "CLEAR",
+          "initial": "NO_VISIBLE_CONTACT",
+          "type": "CONTROL",
+          "A": false,
+          "process": false,
+          "trigger": false
+        },
+        {
+          "case": "C12",
+          "view": "CLEAR",
+          "initial": "VISIBLE_CONTACT",
+          "type": "CONTROL",
+          "A": true,
+          "process": true,
+          "trigger": false
+        }
+      ]
+    },
+    "subjectRelations": {
+      "C02": {
+        "UNKNOWN": 8
+      },
+      "C21": {
+        "UNKNOWN": 3
+      },
+      "C11": {
+        "UNKNOWN": 8
+      },
+      "C12": {
+        "UNKNOWN": 4,
+        "SAME": 3
+      }
+    },
+    "removed": 0
+  }
+}

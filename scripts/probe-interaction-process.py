@@ -20,12 +20,14 @@ CLOSE = "closingSpeedHeightPerSecond"
 CHANGE = "relativeVelocityChangeHeightPerSecond"
 
 
-def classify(samples):
-    short, sustained = params["short"], params["sustained"]
+def classify(samples, short=None):
+    if short is None:
+        short = params["short"]
+    sustained = params["sustained"]
     timespan = samples[-1]["timeMs"] - samples[0]["timeMs"]
     if any(r["qualityFlags"] for r in samples):
         return "QUALITY", []
-    if timespan < short["minSpanMs"]:
+    if timespan + short.get("spanToleranceMs", 0) < short["minSpanMs"]:
         return "SHORT_OR_FRAGMENTED", []
     far = max(r["normalizedDistance"] for r in samples)
     dynamic = [r for r in samples if r["normalizedDistance"] <= short["maxDistance"]
@@ -54,7 +56,7 @@ def classify(samples):
     return "INSUFFICIENT_INTERACTION", []
 
 
-def make_processes(frames, segment, lo, hi):
+def make_processes(frames, segment, lo, hi, *, classify_process=classify, describe_process=None):
     engine = FeatureStream(cfg)
     runs, last = [], {}
     uncertain, poor = [], []
@@ -93,7 +95,7 @@ def make_processes(frames, segment, lo, hi):
         first,end = seq[0],seq[-1]
         if end["timeMs"]/1000<lo or first["timeMs"]/1000>=hi:
             continue
-        reason, support = classify(seq)
+        reason, support = classify_process(seq)
         row = dict(id=first["evidenceId"],pair=first["pairTrackKeys"],first=first["frameIndex"],
                    last=end["frameIndex"],start=first["sourcePts"],end=end["sourcePts"],reason=reason)
         processes.append(row)
@@ -112,6 +114,8 @@ def make_processes(frames, segment, lo, hi):
                               _ranges(support,cfg["motion"]["max_step_ms"])],
                    score=score,terms=terms,features=[peak[k] for k in
                    ("normalizedDistance",CLOSE,CHANGE)],block=peak["trackBlocks"])
+        if describe_process is not None:
+            describe_process(row,seq)
         window = [max(lo/tb,first["sourcePts"]-round(clips["before_ms"]/1000/tb)),
                   min(hi/tb,end["sourcePts"]+round(clips["after_ms"]/1000/tb))]
         queue.append(dict(id=row["id"],peak=row["peak"],window=list(map(int,window)),
