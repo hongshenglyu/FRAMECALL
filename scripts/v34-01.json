@@ -1,0 +1,24 @@
+{
+  "clips": [
+    ["74AA", 256, 266, "clear contest (event 4)"],
+    ["152F", 1102, 1112, "contact (event 30)"],
+    ["0587", 570, 580, "far-side contact (event 16)"],
+    ["74AA", 287, 297, "occlusion (event 6)"],
+    ["74AA", 237, 247, "ordinary movement (C21)"]
+  ],
+  "pilot": [1, 4, 6, 16, 29, 30],
+  "weightsSource": "https://github.com/ultralytics/assets/releases/download/v8.3.0/",
+  "weightsSha256": {
+    "yolov8n": "f59b3d833e2ff32e194b5bb8e08d211dc7c5bdf144b90d2c8412c47ccfc83b36",
+    "yolov8l": "64c9115303f6a25575f82200d1b22ec409fa6bd7d08d0313884fc20d919478cd",
+    "yolov8x": "3df4ada6b4dad6d657868f2fdf7faecfb34dcfccf3a25c4b82079064718524c8"
+  },
+  "predict": {"device": 0, "batch": 1, "conf": 0.1, "classes": [0], "rect": true, "iou": 0.7, "max_det": 300, "agnostic_nms": false, "augment": false, "verbose": false, "save": false},
+  "models": {
+    "D0": ["yolov8n", 640, false],
+    "D0-FP16": ["yolov8n", 640, true],
+    "D1": ["yolov8n", 1280, true],
+    "D2": ["yolov8l", 1280, true],
+    "D3": ["yolov8x", 1280, true]
+  }
+}
