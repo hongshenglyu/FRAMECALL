@@ -1,0 +1,8 @@
+{
+  "triggerScore": 0.6,
+  "maintainScore": 0.5,
+  "separationDurationFrom": "motion.window_ms",
+  "sharedActorFreshnessFrom": "merging.shared_anchor_gap_ms",
+  "scaleStatus": "SCALE_UNCALIBRATED",
+  "unknownPolicy": "original_W0_separate_queue"
+}
