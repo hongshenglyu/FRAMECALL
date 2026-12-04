@@ -20,7 +20,7 @@ small,output{color:#36584b}fieldset{margin:12px 0;padding:12px;border:1px solid 
 <p id="role"></p>
 <div class="row"><label for="phase">任务</label><select id="phase"><option value="ranges">连续原片</option><option value="history">历史初标补充</option><option value="extra">重点补核</option><option value="selected" disabled>回看片段</option></select>
 <button id="export" type="button">导出记录</button><button id="lock" type="button">锁定原片记录</button></div>
-<output id="status" role="status"></output></header>
+<p id="progress"></p><output id="status" role="status"></output></header>
 <article>
 <section><h2>无框原片</h2><div class="row"><label for="item">片段</label><select id="item"></select><button id="start" type="button">从片段开头播放</button></div>
 <div class="media"><video id="video" controls preload="metadata"></video><canvas id="overlay" hidden></canvas></div>

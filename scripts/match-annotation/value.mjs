@@ -25,6 +25,14 @@ let item,map,items,marks,recordId,frame,selected,overlay=false;
 const maps=new Map();
 const phase=()=>el("phase").value;
 const stamp=n=>n==null?"—":(n*map.secondsPerTick).toFixed(3)+" 秒";
+function pendingBlind(){
+  return [
+    ["连续原片覆盖",blind.ranges,r=>state.covered[r.id]],
+    ["历史初标补充",blind.history,r=>state.decisions[r.id]],
+    ["重点补核",blind.extra,r=>state.decisions[r.id]]
+  ].map(([label,items,saved])=>({label,total:items.length,missing:items.filter(r=>!saved(r)).map(r=>r.id)}));
+}
+
 const atOrAfter=t=>{
   let lo=0,hi=map.pts.length-1;
   while(lo<hi){const mid=(lo+hi)>>1;if(map.pts[mid]<t)lo=mid+1;else hi=mid}
@@ -52,6 +60,8 @@ function paint(){
   });
 }
 function renderRecord(id){
+  el("progress").textContent=pendingBlind().map(({label,total,missing})=>
+    label+" "+(total-missing.length)+"/"+total).join(" · ");
   const continuous=phase()==="ranges", candidate=phase()==="selected";
   const record=continuous?state.events[id]:state.decisions[item.id];
   recordId=record?.id??null;
@@ -164,9 +174,9 @@ watch("form","submit",e=>{
   store();renderRecord(id);report("已保存 "+(continuous?"事件":id));
 });
 watch("lock","click",()=>{
-  if(!blind.ranges.every(r=>state.covered[r.id]) || ![...blind.history,...blind.extra].every(r=>state.decisions[r.id])){
-    throw Error("请先确认三段连续覆盖，并保存历史初标与两条重点补核");
-  }
+  const missing=pendingBlind().filter(group=>group.missing.length);
+  if(missing.length)throw Error("还不能锁定。"+missing.map(group=>
+    group.label+"尚缺 "+group.missing.join("、")).join("。")+"。");
   state.locked=true;store();el("phase").options[3].disabled=false;
   renderRecord(recordId);report("原片记录已锁定，可以打开回看片段");
 });
