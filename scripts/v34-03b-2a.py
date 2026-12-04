@@ -3,6 +3,7 @@ import argparse
 import csv
 import hashlib
 import importlib
+import json
 from collections import Counter, defaultdict
 from fractions import Fraction
 from pathlib import Path
@@ -29,6 +30,56 @@ def fallback(config):
     assert config["scale"]["minimum"] is None, "A scale rule requires evaluating G2/G3"
     return {"G1": "WAITING_OWNER", "G2": "SCALE_UNCALIBRATED",
             "G3_strict": "NOT_RUN", "G3_conservative": "UNKNOWN"}
+
+
+def check_owner_queue(name, audit):
+    read = s.base.read
+    data = read(audit / f"{name}.json")
+    lo, hi = data["pts"]
+    folder = s.OUT / "D2/association" / name
+    cache = read(root / "v34-03b" / f"{name}.json")
+    originals = {e["candidate"]["eventId"]: e for e in cache["entries"]}
+    tb = Fraction(cache["meta"]["timeBase"])
+    samples = read(folder / "summary.json")["samples"]
+    kinds = {"time": {"NEAR_PLAY", "OTHER_PLAY", "BOUNDARY_OR_MIXED", "UNKNOWN"},
+             "near": {"NEAR_PLAY"}, "priority": {"NEAR_PLAY", "BOUNDARY_OR_MIXED", "UNKNOWN"}}
+    cases = s.base.rows(root / "mde-01a/mde01a-32events-index.csv")
+    events = []
+    for i, case in enumerate(cases, 1):
+        if case["caseId"].rsplit("-", 1)[0] != name or case["visibility"] != "VISIBLE_CONTACT":
+            continue
+        a, z, anchor = (int(case[k]) for k in ("startPts", "endPts", "firstContactPts"))
+        if not lo <= anchor < hi:
+            continue
+        relevant = [p for p in samples if p["caseId"] == case["caseId"] and lo <= p["sourcePts"] < hi]
+        stats = {}
+        for queue, categories in kinds.items():
+            selected = [e for e in data["entries"] if e["kind"] in categories]
+            windows = [history.Window(e["startPts"], e["endPts"], (originals[e["id"]],)) for e in selected]
+            stats[queue] = history.event_coverage(windows, case, relevant, tb)
+            stats[queue]["anchorSupport"] = sum(any(pts == anchor for ep in originals[e["id"]]["episodes"]
+                                                    for pts, _, _ in ep["samples"]) for e in selected)
+        events.append(dict(event=i, fullEventInScope=lo <= a <= z < hi, stats=stats,
+                           exactPairReference=any("pair" in p for p in relevant)))
+
+    cfg = read(s.SETTINGS / "contact-candidates.json")
+    obs = history.Observations(s.pipeline.rows(folder / "tracks.jsonl"), cfg)
+    indices = {f["sourcePts"]: i for i, f in obs.frames.items()}
+    checked = []
+    for e in data["edges"]:
+        if e["shared"] != 2:
+            continue
+        first, last = sorted([e["p"], e["q"]], key=lambda ep: ep["first"])
+        a, z = indices[first["last"]], indices[last["first"]]
+        prev, fail = obs.frames[a], None
+        for i in range(a + 1, z + 1):
+            item = obs.supported_pair(i, first["pair"], prev)
+            if item is None or item[1] > cfg["scoring"]["near_distance"]:
+                fail = obs.frames[i]["sourcePts"]
+                break
+            prev = item[0]
+        checked.append(dict(edge=e, continuousClose=a < z and fail is None, firstBreakPts=fail))
+    return dict(clip=name, events=events, samePairBridge=checked)
 
 
 def run(out):
@@ -127,4 +178,10 @@ def run(out):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=root / "v34-03b-2a")
-    run(parser.parse_args().out)
+    parser.add_argument("--owner-clip", choices=("74AA-check", "0587-design", "152F-design"))
+    args = parser.parse_args()
+    if args.owner_clip:
+        result = check_owner_queue(args.owner_clip, args.out / "owner-roi-followup")
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    else:
+        run(args.out)
