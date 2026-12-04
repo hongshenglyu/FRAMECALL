@@ -1,0 +1,199 @@
+{
+  "scale": {
+    "status": "SCALE_UNCALIBRATED",
+    "minimum": null
+  },
+  "rule": "Both feet and heights must come from one support row. G1 retains in-play and uncertainty; only explicitly confirmed outside identities can be excluded. G3 strict requires both feet in the confirmed near zone and calibrated h_min at the same PTS. G3 conservative retains strict and uncertainty. Exclude a non-strict Episode only if all its observations are definitely outside or hard to read under confirmed inputs.",
+  "drafts": {
+    "74AA-check": {
+      "play": [
+        [
+          0.13,
+          0.6
+        ],
+        [
+          0.96,
+          0.55
+        ],
+        [
+          0.96,
+          0.96
+        ],
+        [
+          0.46,
+          0.96
+        ]
+      ],
+      "near": [
+        [
+          0.22,
+          0.61
+        ],
+        [
+          0.34,
+          0.61
+        ],
+        [
+          0.47,
+          0.92
+        ],
+        [
+          0.98,
+          0.92
+        ],
+        [
+          0.98,
+          0.64
+        ]
+      ],
+      "transition": [
+        0.29,
+        0.57,
+        0.92,
+        0.65
+      ],
+      "hard": [
+        0.43,
+        0.52,
+        0.95,
+        0.58
+      ],
+      "outside": [
+        0,
+        0.63,
+        0.14,
+        0.94
+      ],
+      "scopeReview": [
+        67410412,
+        67500412
+      ],
+      "note": "近侧可见步态，远端重叠，左侧装备与站立人员只作参照。",
+      "reference": {
+        "partId": "E2026-74AA541E7B-P001",
+        "frameIndex": 12745,
+        "sourcePts": 67500412,
+        "sourceTimeBase": "1/90000",
+        "width": 1280,
+        "height": 720
+      },
+      "status": "MODEL_PROPOSED",
+      "owner": "WAITING_OWNER",
+      "validStartPts": null,
+      "validEndPts": null
+    },
+    "0587-design": {
+      "play": [
+        [
+          0.45,
+          0.52
+        ],
+        [
+          0.97,
+          0.49
+        ],
+        [
+          0.97,
+          0.87
+        ],
+        [
+          0.6,
+          0.98
+        ]
+      ],
+      "near": null,
+      "transition": [
+        0.49,
+        0.53,
+        0.73,
+        0.61
+      ],
+      "hard": [
+        0.48,
+        0.4,
+        0.94,
+        0.52
+      ],
+      "outside": [
+        0.23,
+        0.52,
+        0.43,
+        1
+      ],
+      "scopeReview": [
+        55800260,
+        55890763
+      ],
+      "note": "场内主要人员远，黑外套近摄遮挡、脚点截断。缺实际近端双人尺度样本。",
+      "reference": {
+        "partId": "E2026-05874991CE-P001",
+        "frameIndex": 18483,
+        "sourcePts": 55800260,
+        "sourceTimeBase": "1/90000",
+        "width": 1920,
+        "height": 1080
+      },
+      "status": "MODEL_PROPOSED",
+      "owner": "WAITING_OWNER",
+      "validStartPts": null,
+      "validEndPts": null
+    },
+    "152F-design": {
+      "play": [
+        [
+          0.03,
+          0.52
+        ],
+        [
+          0.86,
+          0.56
+        ],
+        [
+          0.92,
+          0.86
+        ],
+        [
+          0.03,
+          0.86
+        ]
+      ],
+      "near": [
+        0.13,
+        0.6,
+        0.85,
+        0.8
+      ],
+      "transition": [
+        0.1,
+        0.54,
+        0.83,
+        0.6
+      ],
+      "hard": null,
+      "outside": [
+        0.85,
+        0.47,
+        0.96,
+        0.55
+      ],
+      "scopeReview": [
+        71100869,
+        71190869
+      ],
+      "note": "中前层能分辨步态，后侧门区、跑道附近身份未知。平移，草案只供短段核对。",
+      "reference": {
+        "partId": "E2025-152F696FA9-P001",
+        "frameIndex": 23606,
+        "sourcePts": 71100869,
+        "sourceTimeBase": "1/90000",
+        "width": 1920,
+        "height": 1080
+      },
+      "status": "MODEL_PROPOSED",
+      "owner": "WAITING_OWNER",
+      "validStartPts": null,
+      "validEndPts": null
+    }
+  },
+  "confirmedRegions": []
+}
