@@ -24,7 +24,7 @@ small,output{color:#36584b}fieldset{margin:12px 0;padding:12px;border:1px solid 
 <article>
 <section><h2>无框原片</h2><div class="row"><label for="item">片段</label><select id="item"></select><button id="start" type="button">从片段开头播放</button></div>
 <div class="media"><video id="video" controls preload="metadata"></video><canvas id="overlay" hidden></canvas></div>
-<p id="position"></p><button id="seen" type="button">确认已完整检查此段</button>
+<p id="position"></p><p id="trigger-help" role="status" hidden></p><button id="seen" type="button">确认已完整检查此段</button>
 </section>
 <section><h2>复核记录</h2><p>R3 优先复核；R2 值得复核；R1 普通或合理；R0 无关；U 画面不足。保留不确定情况。</p>
 <div class="row" id="rangeEdit"><button id="add" type="button">新增事件</button><select id="edit" aria-label="本片段已存事件"></select></div>
@@ -39,7 +39,7 @@ small,output{color:#36584b}fieldset{margin:12px 0;padding:12px;border:1px solid 
 <label>证据是否充分<select name="sufficient"><option value="">请选择</option><option value="yes">充分</option><option value="no">不足</option></select></label>
 <label>判断依据<textarea name="note" rows="2"></textarea></label>
 <fieldset id="candidate" hidden><legend>触发双方核对</legend>
-<button id="reveal" type="button" disabled>保存片段判断后，查看触发帧</button>
+<button id="reveal" type="button" disabled>查看触发帧 A / B</button>
 <label>触发双方与有价值事件的关系<select name="relation"><option value="">未核</option><option value="same">同一双方且同一争抢</option><option value="different">不同主体或争抢</option><option value="no-target">片段无应复核事件</option><option value="unknown">无法确认</option></select></label>
 <label>触发双方自身复核价值<select name="triggerValue"></select></label>
 <label>原窗是否完整展示相关争抢<select name="complete"><option value="">未核</option><option value="yes">完整</option><option value="no">缺失</option><option value="unknown">无法确认或不适用</option></select></label>

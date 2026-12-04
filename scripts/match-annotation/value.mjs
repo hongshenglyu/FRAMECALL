@@ -49,14 +49,23 @@ function updateMarks(){
 }
 function paint(){
   const canvas=el("overlay");
-  canvas.hidden=!(overlay && frame===item?.trigger?.pts);
+  canvas.hidden=!(overlay && video.paused && !video.seeking && frame===item?.trigger?.pts);
+  if(overlay)el("trigger-help").textContent=canvas.hidden?
+    "正在定位触发帧。请暂停在触发帧查看标记。":"触发帧已显示 · 青色 A、黄色 B，圆圈标在脚点。";
   if(canvas.hidden)return;
   const ctx=canvas.getContext("2d");
   canvas.width=video.videoWidth;canvas.height=video.videoHeight;
   item.trigger.points.forEach(([x,y],i)=>{
-    ctx.strokeStyle=["#4cf2c7","#ffcb72"][i];ctx.lineWidth=4;
-    ctx.beginPath();ctx.arc(x*canvas.width,y*canvas.height,10,0,2*Math.PI);ctx.stroke();
-    ctx.font="bold 25px system-ui";ctx.fillStyle=ctx.strokeStyle;ctx.fillText(i?"B":"A",x*canvas.width+(i?13:-25),y*canvas.height-11);
+    const px=x*canvas.width,py=y*canvas.height;
+    const labelX=Math.max(5,Math.min(canvas.width-34,px+(i?22:-52)));
+    const labelY=Math.max(42,py-20);
+    const color=["#4cf2c7","#ffcb72"][i];
+    ctx.beginPath();ctx.arc(px,py,15,0,2*Math.PI);
+    ctx.strokeStyle="#071915";ctx.lineWidth=8;ctx.stroke();
+    ctx.strokeStyle=color;ctx.lineWidth=4;ctx.stroke();
+    ctx.font="bold 40px system-ui";ctx.strokeStyle="#071915";ctx.lineWidth=7;
+    ctx.strokeText(i?"B":"A",labelX,labelY);
+    ctx.fillStyle=color;ctx.fillText(i?"B":"A",labelX,labelY);
   });
 }
 function renderRecord(id){
@@ -81,6 +90,11 @@ function renderRecord(id){
   el("reference").hidden=candidate;
   el("candidate").hidden=!candidate;
   el("reveal").disabled=!record?.reviewValue;
+  el("trigger-help").hidden=!candidate;
+  if(candidate&&!overlay)el("trigger-help").textContent=record?.reviewValue?
+    "点击「查看触发帧 A / B」显示双方脚点。":"先保存无框片段的判断，再点击「查看触发帧 A / B」。";
+  fields.relation.disabled=!record?.triggerOpened;
+  fields.triggerValue.disabled=!record?.triggerOpened;
   fields.reviewValue.disabled=Boolean(record?.triggerOpened);
   fields.sufficient.disabled=Boolean(record?.triggerOpened);
   fields.note.readOnly=Boolean(record?.triggerOpened);
@@ -120,9 +134,15 @@ video.requestVideoFrameCallback(function shown(_,data){
   video.requestVideoFrameCallback(shown);
 });
 video.onerror=()=>report("原片加载失败，请核对录像盘符");
+video.addEventListener("seeked",paint);
+video.addEventListener("play",()=>{
+  if(!overlay)return;
+  overlay=false;paint();
+  el("trigger-help").textContent="正在播放无框原片。点击「查看触发帧 A / B」返回标记帧。";
+});
 watch("phase","change",openPhase);
 watch("item","change",openItem);
-watch("start","click",async()=>{overlay=false;seekStart();await video.play()});
+watch("start","click",async()=>{seekStart();await video.play()});
 watch("seen","click",()=>{state.covered[item.id]=[...item.window];store();renderRecord(recordId);report("已保存完整检查声明")});
 watch("add","click",()=>renderRecord());
 watch("edit","change",()=>renderRecord(el("edit").value));
@@ -134,8 +154,14 @@ document.querySelectorAll("[data-mark]").forEach(button=>button.onclick=()=>{
 watch("reveal","click",()=>{
   const record=state.decisions[item.id];
   if(!record?.reviewValue)throw Error("请先保存无框片段判断");
-  record.triggerOpened=true;
-  store();renderRecord();overlay=true;seek(item.trigger.pts);report("A、B 为该次触发对应的双人脚点");
+  if(!record.triggerOpened){
+    record.triggerOpened=true;
+    store();renderRecord();
+  }
+  overlay=true;
+  video.pause();
+  if(frame!==item.trigger.pts || video.seeking)seek(item.trigger.pts);
+  paint();
 });
 watch("form","submit",e=>{
   e.preventDefault();
