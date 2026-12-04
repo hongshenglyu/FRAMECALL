@@ -67,7 +67,7 @@ def decode(frames, contiguous=False):
             if frame.pts is None:
                 raise ValueError("Missing source PTS")
             if frame.pts < row["sourcePts"]:
-                assert not contiguous or row is first, (first, frame.pts)
+                assert not contiguous or row == first, (first, frame.pts)
                 continue
             assert (frame.pts, str(frame.time_base), frame.width, frame.height) == (
                 row["sourcePts"], row["sourceTimeBase"], row["width"], row["height"])

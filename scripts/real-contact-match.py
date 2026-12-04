@@ -46,8 +46,11 @@ def four_methods(config):
     return config
 
 
-def score_tracks(tracks, config, emit):
-    return analyze_frames(tracks, four_methods(config), emit_event=emit)
+def score_tracks(tracks, config, emit, methods=None):
+    config = four_methods(config)
+    if methods:
+        config = {**config, 'methods': {name: config['methods'][name] for name in methods}}
+    return analyze_frames(tracks, config, emit_event=emit)
 
 
 def associate_file(path, detected, tracker_config, emit):
@@ -57,11 +60,11 @@ def associate_file(path, detected, tracker_config, emit):
     )[1]
 
 
-def score_part(directory, segments, output, config, window_config, media_ref):
+def score_part(directory, segments, output, config, window_config, media_ref, methods=None):
     by_number = {seg['sourceSegmentId']: seg for seg in segments}
     with ExitStack() as stack:
         files = {name: stack.enter_context((output / f'{name}.jsonl').open('x', encoding='utf8'))
-                 for name in four_methods(config)['methods']}
+                 for name in (methods or four_methods(config)['methods'])}
 
         def emit(method, event):
             seg = by_number[event['segmentId']]
@@ -75,7 +78,7 @@ def score_part(directory, segments, output, config, window_config, media_ref):
                               playableClipId=window['id'])
             files[method].write(json.dumps(dict(candidate=event, prediction=prediction, window=window), ensure_ascii=False) + '\n')
 
-        result = score_tracks(rows(directory / 'tracks.jsonl'), config, emit)
+        result = score_tracks(rows(directory / 'tracks.jsonl'), config, emit, methods)
     write(output / 'scoring.json', {k: v for k, v in result.items() if k != 'methods'})
 
 
