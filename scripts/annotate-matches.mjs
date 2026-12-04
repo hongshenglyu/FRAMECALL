@@ -6,9 +6,10 @@ import { promisify } from "node:util";
 
 const [profile = "owner", role = "INITIAL"] = process.argv.slice(2);
 const cacheReview = role === "CACHE_REVIEW";
+const valueReview = role === "VALUE_REVIEW";
 const cacheDirectory = "storage/experiments/v34-03b";
-if (!/^[\w-]+$/.test(profile) || !["INITIAL", "REFEREE", "FUNCTION_TEST", "CACHE_REVIEW"].includes(role)) {
-  throw Error("用法：node scripts/annotate-matches.mjs 标注人代号 INITIAL|REFEREE|FUNCTION_TEST|CACHE_REVIEW");
+if (!/^[\w-]+$/.test(profile) || !["INITIAL", "REFEREE", "FUNCTION_TEST", "CACHE_REVIEW", "VALUE_REVIEW"].includes(role)) {
+  throw Error("用法：node scripts/annotate-matches.mjs 标注人代号 INITIAL|REFEREE|FUNCTION_TEST|CACHE_REVIEW|VALUE_REVIEW");
 }
 const port = Number(process.env.FRAMECALL_ANNOTATION_PORT || 8765);
 const origin = `http://127.0.0.1:${port}`;
@@ -17,11 +18,11 @@ const roots = { E2026: process.env.FRAMECALL_E2026_ROOT || "F:/2026年吉林外�
 const { matches } = JSON.parse(readFileSync("docs/data/full-match-annotation.json", "utf8"));
 const directory = join("storage", "annotations", "full-match", role);
 const indexDirectory = join("storage", "annotations", "full-match", "frame-index");
-if (!cacheReview) {
+if (!cacheReview && !valueReview) {
   mkdirSync(directory, { recursive: true });
   mkdirSync(indexDirectory, { recursive: true });
 }
-const cacheWindows = cacheReview ? JSON.parse(readFileSync(join(cacheDirectory, "index.json"), "utf8")) : [];
+const cacheWindows = cacheReview || valueReview ? JSON.parse(readFileSync(join(cacheDirectory, "index.json"), "utf8")) : [];
 const parts = new Map(matches.flatMap(match => match.parts.map(part => [
   part.partId, { ...part, path: join(roots[match.eventId], part.relativePath) }
 ])));
@@ -99,6 +100,19 @@ createServer(async (request, response) => {
   };
   try {
     const [resource, id] = new URL(request.url, origin).pathname.split("/").slice(1);
+    if (valueReview) {
+      if (!["GET", "HEAD"].includes(request.method)) return json({error:"复核资料只读"},405);
+      const source = cacheWindows.find(r => r.partId === id);
+      if (source && resource === "media") return video(request,response,parts.get(id));
+      if (source && resource === "frames") return json(await frameMap(parts.get(id)));
+      if (resource === "value-data" && ["blind","selected"].includes(id)) {
+        return json(JSON.parse(readFileSync(join("storage/experiments/v34-05a-3", id+".json"),"utf8")));
+      }
+      const file = resource === "" ? "value.html" : resource === "value.mjs" ? resource : null;
+      if (!file) return json({error:"页面不存在"},404);
+      response.writeHead(200,{"Content-Type":file.endsWith(".mjs")?"text/javascript; charset=utf-8":"text/html; charset=utf-8"});
+      return response.end(readFileSync(join("scripts/match-annotation",file)));
+    }
     if (cacheReview) {
       if (!["GET", "HEAD"].includes(request.method)) return json({ error: "只读缓存模式" }, 405);
       const item = cacheWindows.find(window => window.name === id);

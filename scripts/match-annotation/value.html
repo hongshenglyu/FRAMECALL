@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FRAMECALL 复核价值核查</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eef3f1;color:#17302a;font:16px/1.55 system-ui,sans-serif}
+main{max-width:1420px;margin:auto;padding:18px}h1,h2{margin:0 0 8px}h1{font-size:1.55rem}h2{font-size:1.1rem}
+header,section{background:white;border:1px solid #cedbd5;padding:16px}header{margin-bottom:12px}
+article{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(315px,1fr);gap:12px}
+p{margin:6px 0 12px}.row{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:7px 0}
+label{display:block;margin:9px 0}label>input,label>textarea,label>select{display:block;width:100%}
+select,input,button,textarea{font:inherit;color:inherit;border:1px solid #85a59a;border-radius:4px;background:#fff;padding:5px 8px}
+button{cursor:pointer}button:disabled{cursor:default;color:#526960;background:#edf1ef}.primary{background:#185246;color:white}
+:focus-visible{outline:2px solid #007666;outline-offset:2px}[hidden]{display:none!important}
+.media{position:relative;background:#12231d;aspect-ratio:16/9}video,canvas{display:block;width:100%;height:100%}canvas{position:absolute;inset:0;pointer-events:none}
+small,output{color:#36584b}fieldset{margin:12px 0;padding:12px;border:1px solid #c4d3cc}
+@media(max-width:790px){article{display:block}section+section{margin-top:12px}main{padding:8px}}
+</style>
+<main>
+<header><h1>疑似犯规复核价值</h1>
+<p id="role"></p>
+<div class="row"><label for="phase">任务</label><select id="phase"><option value="ranges">连续原片</option><option value="history">历史初标补充</option><option value="extra">重点补核</option><option value="selected" disabled>回看片段</option></select>
+<button id="export" type="button">导出记录</button><button id="lock" type="button">锁定原片记录</button></div>
+<output id="status" role="status"></output></header>
+<article>
+<section><h2>无框原片</h2><div class="row"><label for="item">片段</label><select id="item"></select><button id="start" type="button">从片段开头播放</button></div>
+<div class="media"><video id="video" controls preload="metadata"></video><canvas id="overlay" hidden></canvas></div>
+<p id="position"></p><button id="seen" type="button">确认已完整检查此段</button>
+</section>
+<section><h2>复核记录</h2><p>R3 优先复核；R2 值得复核；R1 普通或合理；R0 无关；U 画面不足。保留不确定情况。</p>
+<div class="row" id="rangeEdit"><button id="add" type="button">新增事件</button><select id="edit" aria-label="本片段已存事件"></select></div>
+<form id="form">
+<fieldset id="reference"><legend>事件位置</legend>
+<div class="row"><button data-mark="startPts" type="button">争抢开始</button><button data-mark="contactPts" type="button">首次可见接触</button><button data-mark="endPts" type="button">争抢结束</button><button id="clearContact" type="button">接触点无法确认</button></div>
+<output id="marks"></output>
+<label>实际主体（衣色、号码或画面方位）<input name="participants"></label>
+<label id="existing">已在连续原片记录过<select name="referenceId"><option value="">独立填写</option></select></label>
+</fieldset>
+<label>片段或事件复核价值<select name="reviewValue"></select></label>
+<label>证据是否充分<select name="sufficient"><option value="">请选择</option><option value="yes">充分</option><option value="no">不足</option></select></label>
+<label>判断依据<textarea name="note" rows="2"></textarea></label>
+<fieldset id="candidate" hidden><legend>触发双方核对</legend>
+<button id="reveal" type="button" disabled>保存片段判断后，查看触发帧</button>
+<label>触发双方与有价值事件的关系<select name="relation"><option value="">未核</option><option value="same">同一双方且同一争抢</option><option value="different">不同主体或争抢</option><option value="no-target">片段无应复核事件</option><option value="unknown">无法确认</option></select></label>
+<label>触发双方自身复核价值<select name="triggerValue"></select></label>
+<label>原窗是否完整展示相关争抢<select name="complete"><option value="">未核</option><option value="yes">完整</option><option value="no">缺失</option><option value="unknown">无法确认或不适用</option></select></label>
+<label>对应连续原片事件（可选）<select name="linkedEvent"></select></label>
+<label>重复入口编号（确认同次争抢才填）<input name="duplicateOf" placeholder="例如 S03"></label>
+<label><input type="checkbox" name="unrelated">还有无关动作</label>
+</fieldset>
+<button class="primary">保存记录</button></form>
+</section></article></main><script type="module" src="/value.mjs"></script>
