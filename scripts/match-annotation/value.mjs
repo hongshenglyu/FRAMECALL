@@ -21,7 +21,7 @@ const watch=(id,event,action)=>el(id).addEventListener(event,async e=>{
 });
 el("role").textContent=role==="OWNER_PRELIMINARY"?"负责人初标 · 草稿保存于本机浏览器":
   "独立复核员填写 · 身份与持证资格由项目方另行核验";
-let item,map,items,marks,recordId,frame,selected,overlay=false;
+let item,map,items,marks,recordId,frame,selected;
 const maps=new Map();
 const phase=()=>el("phase").value;
 const stamp=n=>n==null?"—":(n*map.secondsPerTick).toFixed(3)+" 秒";
@@ -47,27 +47,6 @@ function seekStart(){seek(map.pts[atOrAfter(item.window[0])])}
 function updateMarks(){
   el("marks").textContent=["startPts","contactPts","endPts"].map((k,i)=>["开始","接触","结束"][i]+" "+stamp(marks[k])).join("　");
 }
-function paint(){
-  const canvas=el("overlay");
-  canvas.hidden=!(overlay && video.paused && !video.seeking && frame===item?.trigger?.pts);
-  if(overlay)el("trigger-help").textContent=canvas.hidden?
-    "正在定位触发帧。请暂停在触发帧查看标记。":"触发帧已显示 · 青色 A、黄色 B，圆圈标在脚点。";
-  if(canvas.hidden)return;
-  const ctx=canvas.getContext("2d");
-  canvas.width=video.videoWidth;canvas.height=video.videoHeight;
-  item.trigger.points.forEach(([x,y],i)=>{
-    const px=x*canvas.width,py=y*canvas.height;
-    const labelX=Math.max(5,Math.min(canvas.width-34,px+(i?22:-52)));
-    const labelY=Math.max(42,py-20);
-    const color=["#4cf2c7","#ffcb72"][i];
-    ctx.beginPath();ctx.arc(px,py,15,0,2*Math.PI);
-    ctx.strokeStyle="#071915";ctx.lineWidth=8;ctx.stroke();
-    ctx.strokeStyle=color;ctx.lineWidth=4;ctx.stroke();
-    ctx.font="bold 40px system-ui";ctx.strokeStyle="#071915";ctx.lineWidth=7;
-    ctx.strokeText(i?"B":"A",labelX,labelY);
-    ctx.fillStyle=color;ctx.fillText(i?"B":"A",labelX,labelY);
-  });
-}
 function renderRecord(id){
   el("progress").textContent=pendingBlind().map(({label,total,missing})=>
     label+" "+(total-missing.length)+"/"+total).join(" · ");
@@ -91,8 +70,8 @@ function renderRecord(id){
   el("candidate").hidden=!candidate;
   el("reveal").disabled=!record?.reviewValue;
   el("trigger-help").hidden=!candidate;
-  if(candidate&&!overlay)el("trigger-help").textContent=record?.reviewValue?
-    "点击「查看触发帧 A / B」显示双方脚点。":"先保存无框片段的判断，再点击「查看触发帧 A / B」。";
+  if(candidate&&el("trigger-preview").hidden)el("trigger-help").textContent=record?.reviewValue?
+    "点击「查看触发帧 A / B」打开固定放大图。":"先保存无框片段的判断，再点击「查看触发帧 A / B」。";
   fields.relation.disabled=!record?.triggerOpened;
   fields.triggerValue.disabled=!record?.triggerOpened;
   fields.reviewValue.disabled=Boolean(record?.triggerOpened);
@@ -107,7 +86,7 @@ function renderRecord(id){
 async function openItem(){
   video.pause();
   item=items[Number(el("item").value)];
-  overlay=false;frame=null;el("overlay").hidden=true;
+  frame=null;el("trigger-preview").hidden=true;el("trigger-image").removeAttribute("src");
   if(!maps.has(item.partId))maps.set(item.partId,await api("/frames/"+item.partId));
   map=maps.get(item.partId);
   if(!video.src.endsWith("/"+item.partId)) video.src="/media/"+item.partId;
@@ -129,17 +108,10 @@ video.requestVideoFrameCallback(function shown(_,data){
     frame=nearest(data.mediaTime/map.secondsPerTick);
     if(data.mediaTime>=item.window[1]*map.secondsPerTick)video.pause();
     el("position").textContent=stamp(frame)+" · 源 PTS "+frame;
-    paint();
   }
   video.requestVideoFrameCallback(shown);
 });
 video.onerror=()=>report("原片加载失败，请核对录像盘符");
-video.addEventListener("seeked",paint);
-video.addEventListener("play",()=>{
-  if(!overlay)return;
-  overlay=false;paint();
-  el("trigger-help").textContent="正在播放无框原片。点击「查看触发帧 A / B」返回标记帧。";
-});
 watch("phase","change",openPhase);
 watch("item","change",openItem);
 watch("start","click",async()=>{seekStart();await video.play()});
@@ -151,17 +123,23 @@ document.querySelectorAll("[data-mark]").forEach(button=>button.onclick=()=>{
   if(!frame || video.seeking || frame<item.window[0] || frame>=item.window[1])return report("请定位到本片段内的实际帧");
   marks[button.dataset.mark]=frame;updateMarks();
 });
-watch("reveal","click",()=>{
+watch("reveal","click",async()=>{
   const record=state.decisions[item.id];
   if(!record?.reviewValue)throw Error("请先保存无框片段判断");
+  const current=item, image=el("trigger-image");
+  if(!current.trigger.image)throw Error("触发图未准备，请刷新页面后重试");
+  image.src=current.trigger.image;
+  await image.decode();
+  if(current!==item)return;
   if(!record.triggerOpened){
     record.triggerOpened=true;
     store();renderRecord();
   }
-  overlay=true;
-  video.pause();
-  if(frame!==item.trigger.pts || video.seeking)seek(item.trigger.pts);
-  paint();
+  seek(current.trigger.pts);
+  el("trigger-caption").textContent=current.id+" · "+stamp(current.trigger.pts)+" · 青色 A、黄色 B";
+  el("trigger-preview").hidden=false;
+  el("trigger-help").textContent="下方放大图会保留，可以继续播放上方原片。";
+  el("trigger-preview").scrollIntoView({block:"nearest"});
 });
 watch("form","submit",e=>{
   e.preventDefault();

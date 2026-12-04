@@ -11,7 +11,8 @@ label{display:block;margin:9px 0}label>input,label>textarea,label>select{display
 select,input,button,textarea{font:inherit;color:inherit;border:1px solid #85a59a;border-radius:4px;background:#fff;padding:5px 8px}
 button{cursor:pointer}button:disabled{cursor:default;color:#526960;background:#edf1ef}.primary{background:#185246;color:white}
 :focus-visible{outline:2px solid #007666;outline-offset:2px}[hidden]{display:none!important}
-.media{position:relative;background:#12231d;aspect-ratio:16/9}video,canvas{display:block;width:100%;height:100%}canvas{position:absolute;inset:0;pointer-events:none}
+.media{background:#12231d;aspect-ratio:16/9}video{display:block;width:100%;height:100%}
+figure{margin:12px 0 0}figure img{display:block;max-width:100%;max-height:330px;margin-top:6px}
 small,output{color:#36584b}fieldset{margin:12px 0;padding:12px;border:1px solid #c4d3cc}
 @media(max-width:790px){article{display:block}section+section{margin-top:12px}main{padding:8px}}
 </style>
@@ -23,8 +24,9 @@ small,output{color:#36584b}fieldset{margin:12px 0;padding:12px;border:1px solid 
 <p id="progress"></p><output id="status" role="status"></output></header>
 <article>
 <section><h2>无框原片</h2><div class="row"><label for="item">片段</label><select id="item"></select><button id="start" type="button">从片段开头播放</button></div>
-<div class="media"><video id="video" controls preload="metadata"></video><canvas id="overlay" hidden></canvas></div>
+<div class="media"><video id="video" controls preload="metadata"></video></div>
 <p id="position"></p><p id="trigger-help" role="status" hidden></p><button id="seen" type="button">确认已完整检查此段</button>
+<figure id="trigger-preview" hidden><figcaption id="trigger-caption"></figcaption><img id="trigger-image" alt="触发帧中的 A、B 双人放大图"></figure>
 </section>
 <section><h2>复核记录</h2><p>R3 优先复核；R2 值得复核；R1 普通或合理；R0 无关；U 画面不足。保留不确定情况。</p>
 <div class="row" id="rangeEdit"><button id="add" type="button">新增事件</button><select id="edit" aria-label="本片段已存事件"></select></div>
