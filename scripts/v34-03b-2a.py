@@ -82,6 +82,32 @@ def check_owner_queue(name, audit):
     return dict(clip=name, events=events, samePairBridge=checked)
 
 
+def check_full_owner_queue(audit):
+    read = s.base.read
+    kept = read(audit / "full-kept.json")
+    cases = s.base.rows(root / "mde-01a/mde01a-32events-index.csv")
+    baseline = {r["event"]: r["stats"]["W0"]
+                for r in read(root / "v34-02b-1/summary.json")["caseReports"]}
+    results = []
+    for name, ids in kept.items():
+        chosen = set(ids)
+        folder = s.OUT / "D2/association" / name
+        source = read(folder / "summary.json")
+        rows = list(s.pipeline.rows(folder / "combined.jsonl"))
+        tb = Fraction(rows[0]["candidate"]["sourceTimeBase"])
+        windows = [history.Window(e["startPts"], e["endPts"], (e,)) for e in rows
+                   if e["candidate"]["eventId"] in chosen]
+        assert len(windows) == len(chosen)
+        for i, case in enumerate(cases, 1):
+            if case["caseId"].rsplit("-", 1)[0] != name:
+                continue
+            samples = [p for p in source["samples"] if p["caseId"] == case["caseId"]]
+            metrics = history.event_coverage(windows, case, samples, tb)
+            results.append(dict(event=i, visibility=case["visibility"], original=baseline[i], priority=metrics))
+    assert len(results) == len(cases) == 32
+    return sorted(results, key=lambda row: row["event"])
+
+
 def run(out):
     read = s.base.read
     out.mkdir(exist_ok=True)
@@ -178,10 +204,11 @@ def run(out):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=root / "v34-03b-2a")
-    parser.add_argument("--owner-clip", choices=("74AA-check", "0587-design", "152F-design"))
+    parser.add_argument("--owner-clip", choices=("74AA-check", "0587-design", "152F-design", "all"))
     args = parser.parse_args()
+    audit = args.out / "owner-roi-followup"
     if args.owner_clip:
-        result = check_owner_queue(args.owner_clip, args.out / "owner-roi-followup")
+        result = check_full_owner_queue(audit) if args.owner_clip == "all" else check_owner_queue(args.owner_clip, audit)
         print(json.dumps(result, ensure_ascii=False, indent=2))
     else:
         run(args.out)

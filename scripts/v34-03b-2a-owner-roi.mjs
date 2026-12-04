@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
 import { classify } from './match-annotation/review-query.mjs';
 
 const root='storage/experiments/';
@@ -24,6 +25,10 @@ export function union(intervals, start=-Infinity, stop=Infinity) {
     end=Math.max(end,hi);
   }
   return total;
+}
+
+export function hasUnconfirmedSupport(entry, scope) {
+  return !scope || entry.episodes.some(ep=>ep.samples.some(([pts])=>pts<scope[0] || pts>=scope[1]));
 }
 
 function auditClip(name, path) {
@@ -84,18 +89,55 @@ function auditClip(name, path) {
     mixedReasons:Object.fromEntries(['split','bothMoveAcross','acrossPureEpisodes'].map(k=>[k,flags.filter(r=>r[k]).length])),
     overlapLinks:{samePair:edges.filter(e=>e.shared===2).length,sharedOne:edges.filter(e=>e.shared===1).length}
   };
+  summary.exclusiveMixedReasons=flags.reduce((counts,f)=>{
+    const key=['split','bothMoveAcross','acrossPureEpisodes'].filter(k=>f[k]).join('+')||'other';
+    counts[key]=(counts[key]||0)+1;
+    return counts;
+  },{});
   save(name,{...summary,flags,edges,entries:rows.filter(r=>r.kind).map(({entry,episodes,kind})=>({
     id:entry.candidate.eventId,kind,startPts:entry.startPts,endPts:entry.endPts,peakPts:entry.candidate.peakSourcePts,episodes
   }))});
   return summary;
 }
 
-if(process.argv[1]?.endsWith('v34-03b-2a-owner-roi.mjs')){
+function fullFallback(results) {
+  const index=read(root+'v34-03b/index.json');
+  const totals={original:0,kept:0,unknown:0,watchOriginal:0,watchKept:0};
+  const selected={};
+  for(const meta of index){
+    const {entries}=read(root+'v34-03b/'+meta.name+'.json');
+    const confirmed=results.find(r=>r.clip===meta.name && r.pts);
+    const auditRows=confirmed?read(audit+meta.name+'.json').entries:[];
+    const classes=new Map(auditRows.map(r=>[r.id,r.kind]));
+    const windows=[];
+    selected[meta.name]=[];
+    for(const e of entries){
+      const unknown=hasUnconfirmedSupport(e,confirmed?.pts) || classes.get(e.candidate.eventId)==='UNKNOWN';
+      if(unknown)totals.unknown++;
+      if(unknown || classes.get(e.candidate.eventId)!=='OTHER_PLAY'){
+        windows.push([e.startPts,e.endPts]);
+        selected[meta.name].push(e.candidate.eventId);
+      }
+    }
+    const [n,d]=meta.timeBase.split('/').map(Number);
+    totals.original+=entries.length;
+    totals.kept+=windows.length;
+    totals.watchOriginal+=union(entries.map(e=>[e.startPts,e.endPts]))*n/d;
+    totals.watchKept+=union(windows)*n/d;
+  }
+  save('full-kept',selected);
+  return totals;
+}
+
+if(process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url){
   mkdirSync(audit,{recursive:true});
   const results=['74AA-check','0587-design','152F-design'].map(name=>{
     const path=root+'v34-03b-2a/'+name+'-owner-roi.json';
     return existsSync(path)?auditClip(name,path):{clip:name,status:'WAITING_OWNER'};
   });
   save('summary',results);
+  const full=fullFallback(results);
+  save('full-fallback',full);
   console.log(JSON.stringify(results,null,2));
+  console.log(JSON.stringify(full,null,2));
 }
