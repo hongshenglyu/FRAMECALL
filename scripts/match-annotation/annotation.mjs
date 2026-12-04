@@ -31,6 +31,8 @@ const config = await api("/matches");
 el("profile").textContent = `${config.profile} · ${roles[config.role]}`;
 el("reference-row").hidden = config.role !== "REFEREE";
 choices(el("match"), config.matches.map(m => [m.matchLabel, m.matchId]));
+const requestedMatch = new URLSearchParams(location.search).get("match");
+if (config.matches.some(m => m.matchId === requestedMatch)) el("match").value = requestedMatch;
 
 function draw() {
   for (const [field, label] of Object.entries(labels)) {

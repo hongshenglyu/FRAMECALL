@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FRAMECALL 定向复核</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f0f3f2;color:#17302a;font:15px/1.5 system-ui,sans-serif}
+main{max-width:1440px;margin:auto;padding:18px;display:grid;grid-template-columns:minmax(0,1.7fr) minmax(300px,1fr);gap:14px}
+header,section{background:white;border:1px solid #d5dfda;padding:16px}header{grid-column:1/-1}h1,h2{margin:0 0 8px}h2{font-size:1.1rem}
+p{margin:6px 0;color:#37564d}.row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0}label{display:inline-flex;align-items:center;gap:4px}
+input,button,select{font:inherit;color:inherit;background:white;border:1px solid #92aca4;padding:5px 8px;border-radius:4px}
+input[type=text]{width:105px}button{cursor:pointer}button[aria-pressed=true],.primary{background:#185246;color:white}
+:focus-visible{outline:2px solid #007666;outline-offset:2px}[hidden]{display:none!important}
+.media{position:relative;background:#111;aspect-ratio:16/9}video,canvas{display:block;width:100%;height:100%}canvas{position:absolute;inset:0;pointer-events:none}canvas.draw{pointer-events:auto;touch-action:none;cursor:crosshair}
+#timeline{height:40px;position:relative;background:#edf4f1;margin:8px 0}#timeline button{position:absolute;padding:0;width:9px;height:13px;background:#245a4e}#timeline .near{background:#008568}#timeline .context{background:#929e99}
+#list{max-height:370px;overflow:auto}#list button{width:100%;text-align:left;margin-bottom:4px}#detail{overflow-wrap:anywhere}
+summary{cursor:pointer}a{color:#135747}output{font-variant-numeric:tabular-nums}
+@media(max-width:790px){main{display:block;padding:10px}section{margin-top:10px}}
+</style>
+<body><main>
+<header><h1>定向复核</h1><p>D2 本机缓存 · 只读实验。候选评分用于复核排序，不表示接触或犯规概率。</p>
+<label>开发片段 <select id="clip"></select></label> <output id="status" role="status"></output></header>
+<section><h2>原片</h2>
+<div class="media"><video id="video" controls preload="auto"></video><canvas id="overlay"></canvas></div>
+<div class="row"><label>速度 <select id="rate"><option>1</option><option>0.5</option><option>0.25</option></select></label>
+<button id="reference" hidden>定位待确认参考帧</button><output id="position"></output></div>
+<form id="range" class="row">
+<label>源开始 <input id="lo" type="text" required></label><label>源结束 <input id="hi" type="text" required></label>
+<button class="primary">查询</button><button id="fromPlay" type="button">从当前播放位设起点</button><button id="clearAll" type="button">恢复全部</button>
+</form>
+<p>时间可填源秒数或 HH:MM:SS。每次查询限一个已缓存物理窗口。</p>
+<div class="row"><button id="near">绘制近端有效比赛区域</button><button id="outside">绘制场外参照区</button>
+<label><input type="checkbox" id="confirmed">确认框选适用于当前时段</label><button id="clearRegion">清除区域</button><button id="export">导出区域记录</button></div>
+<p>暂停后在原片上拖框。遇摇镜、缩放或切镜，可取消确认，恢复全部时间候选。场外参照只提示位置。</p>
+<div id="timeline" aria-label="当前范围内候选定位"></div><output id="axis"></output>
+</section>
+<section><h2>候选与证据</h2>
+<div class="row"><label>排序 <select id="order"><option value="time">原时间</option><option value="score">原 A 评分</option><option value="near">近端优先</option></select></label>
+<label><input type="checkbox" id="priority">只看 A≥0.50</label><label><input type="checkbox" id="all">查看全部原候选</label></div>
+<output id="counts"></output>
+<div id="list"></div><details id="others"><summary>其他比赛区域与邻近上下文</summary><div id="otherList"></div></details>
+<div id="detail"></div>
+</section></main><script type="module" src="/review.mjs"></script></body></html>
