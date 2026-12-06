@@ -1,3 +1,4 @@
+import { reviewRows } from "./records.mjs";
 const el = id => document.getElementById(id);
 const video = el("video");
 const roles = { INITIAL: "人工初标", REFEREE: "独立裁判记录", FUNCTION_TEST: "功能验证（与真实标注隔离）" };
@@ -39,8 +40,7 @@ function draw() {
     el(field + "-time").textContent = `${label} · ${seconds(form[field])}`;
   }
   el("coverage").textContent = `待保存起点 ${seconds(coverageStart)} · 已保存 ${state.coverage.length} 个区间`;
-  const latest = new Map(state.events.map(event => [event.id, event]));
-  el("events").replaceChildren(...[...latest.values()].map(event => {
+  el("events").replaceChildren(...reviewRows(state.events).map(event => {
     const button = document.createElement("button");
     button.textContent = `${seconds(event.start)} · ${event.visibility} · 修订 ${event.revision}`;
     button.onclick = async () => {
@@ -48,7 +48,8 @@ function draw() {
         const id = event.start.partId;
         if (id === part.partId) seek(map.pts.indexOf(event.start.sourcePts));
         else await openPart(id, event.start);
-        setForm(event);
+        const revisesRow = event.originalRows.at(-1);
+        setForm({ ...state.events[revisesRow-1], revisesRow });
         status(`正在修订 ${event.id}`);
       } catch (error) { status(error.message, true); }
     };
@@ -128,8 +129,28 @@ async function openMatch() {
   state = await api("/state/" + match.matchId);
   choices(el("part"), match.parts.map(p => [p.partId.slice(-4), p.partId]));
   el("export").href = "/export/" + match.matchId;
-  setForm(state.draft ?? {});
+  const draft = state.draft ?? {};
+  const savedRow = state.events.findIndex(event => event.id === draft.id && event.revision === draft.revision);
+  setForm(draft.id && !draft.revisesRow && savedRow >= 0 ? { ...draft, revisesRow: savedRow + 1 } : draft);
   await openPart(state.resume?.partId ?? match.parts[0].partId, state.resume);
+  if (config.role !== "REFEREE") return;
+  const { events } = await api("/initial/" + match.matchId);
+  el("initial-review").hidden = false;
+  el("initial-events").replaceChildren(...events.map(event => {
+    const button = document.createElement("button");
+    button.textContent = `${seconds(event.start)} · ${event.visibility} · 原始行 ${event.originalRows.join("/")}`;
+    button.onclick = async () => {
+      try {
+        if (event.start.partId === part.partId) seek(map.pts.indexOf(event.start.sourcePts));
+        else await openPart(event.start.partId, event.start);
+        const { start, firstContact, end, visibility, sceneType, note } = event;
+        setForm({start, firstContact, end, visibility, sceneType, note,
+          reference: `${event.originalId} · 原始行 ${event.originalRows.join("/")}`});
+        status("请独立核对初标，可在备注记录分歧及理由");
+      } catch (error) { status(error.message, true); }
+    };
+    return button;
+  }));
 }
 
 for (const [field, label] of Object.entries(labels)) {
@@ -183,8 +204,10 @@ listen("save", "click", async () => {
     before(firstContact, start) || !before(firstContact, end) : firstContact != null) {
     throw Error("可见接触须在争抢范围内，其余结论请清空首次可见接触");
   }
-  const record = { ...event, id: event.id || crypto.randomUUID(), revision: (event.revision ?? 0) + 1,
+  const parent = state.events[event.revisesRow - 1];
+  const record = { ...event, id: parent?.id || crypto.randomUUID(), revision: (parent?.revision ?? 0) + 1,
     savedAt: new Date().toISOString(), profile: config.profile, role: config.role };
+  if (!parent) delete record.revisesRow;
   await save({ events: [...state.events, record], draft: null }, "事件已保存");
   setForm();
 });

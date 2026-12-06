@@ -3,6 +3,7 @@ import { createReadStream, existsSync, mkdirSync, readFileSync, renameSync, stat
 import { join } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { reviewRows, validateAppend } from "./match-annotation/records.mjs";
 
 const [profile = "owner", role = "INITIAL"] = process.argv.slice(2);
 const cacheReview = role === "CACHE_REVIEW";
@@ -140,6 +141,12 @@ createServer(async (request, response) => {
     if (resource === "media" && parts.has(id)) return video(request, response, parts.get(id));
     if (resource === "frames" && parts.has(id)) return json(await frameMap(parts.get(id)));
     if (resource === "matches") return json({ matches, role, profile });
+    if (resource === "initial" && role === "REFEREE" && request.method === "GET") {
+      if (!matches.some(match => match.matchId === id)) return json({ error: "未找到比赛" }, 404);
+      const file = join("storage", "annotations", "full-match", "INITIAL", `owner-${id}.json`);
+      const events = existsSync(file) ? reviewRows(JSON.parse(readFileSync(file, "utf8")).events) : [];
+      return json({ events });
+    }
     if (resource === "state" || resource === "export") {
       const match = matches.find(entry => entry.matchId === id);
       if (!match) return json({ error: "未找到比赛" }, 404);
@@ -154,6 +161,7 @@ createServer(async (request, response) => {
         const next = JSON.parse(Buffer.concat(chunks));
         state = loadState();
         if (next.revision !== state.revision) return json({ error: "保存版本冲突，请重新打开比赛" }, 409);
+        validateAppend(state.events, next.events);
         state = { ...next, revision: state.revision + 1 };
         writeFileSync(file + ".tmp", JSON.stringify(state, null, 2));
         renameSync(file + ".tmp", file);
@@ -167,13 +175,12 @@ createServer(async (request, response) => {
           sourceEndPts, matchStartMs, annotatedRanges: state.coverage.filter(r => r.partId === partId).map(r => r.range) });
         matchStartMs += (sourceEndPts - sourceStartPts) * secondsPerTick * 1000;
       }
-      const latest = new Map(state.events.map(event => [event.id, event]));
       const split = match.proposedMatchSplit.replace("_RESERVED", "");
       response.setHeader("Content-Disposition", `attachment; filename="${id}-${profile}-${role}.json"`);
       return json({ schema: "framecall.full-match-annotations.v1", matchId: id, split, profile, role, segments,
-        truth: role === "FUNCTION_TEST" ? [] : [...latest.values()], ...state });
+        ...state, truth: role === "FUNCTION_TEST" ? [] : reviewRows(state.events) });
     }
-    const file = resource === "" ? "index.html" : resource === "annotation.mjs" ? resource : null;
+    const file = resource === "" ? "index.html" : ["annotation.mjs","records.mjs"].includes(resource) ? resource : null;
     if (!file) return json({ error: "页面不存在" }, 404);
     response.writeHead(200, { "Content-Type": file.endsWith(".mjs") ? "text/javascript; charset=utf-8" : "text/html; charset=utf-8" });
     response.end(readFileSync(join("scripts", "match-annotation", file)));

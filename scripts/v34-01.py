@@ -52,9 +52,9 @@ def source_path(part):
     return path
 
 
-def decode(frames, contiguous=False):
+def decode(frames, contiguous=False, source=None):
     first = frames[0]
-    path = source_path(first["partId"])
+    path = source if source is not None else source_path(first["partId"])
     stat = path.stat()
     expected = iter(frames)
     row = next(expected)

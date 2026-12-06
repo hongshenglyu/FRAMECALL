@@ -32,9 +32,9 @@ def manifest():
 
 
 class FramePlan:
-    def __init__(self, pts, first, time_base, width, height, start=0):
+    def __init__(self, pts, first, time_base, width, height, start=0, part_id=PART):
         self.pts, self.first, self.start = pts, first, start
-        self.fixed = dict(partId=PART, sourceTimeBase=time_base, width=width, height=height)
+        self.fixed = dict(partId=part_id, sourceTimeBase=time_base, width=width, height=height)
 
     def __getitem__(self, i):
         i += self.start
@@ -45,12 +45,12 @@ class FramePlan:
             yield self[i]
 
 
-def source_plan():
+def source_plan(context=None):
     import av
-    part = manifest()
-    source = base.source_path(PART)
+    part, source, index = context or (manifest(), base.source_path(PART), INDEX)
+    part_id = part["partId"]
     stamp = source.stat()
-    idx = base.read(INDEX)
+    idx = base.read(index)
     mtime, size, start, end, trim = json.loads(idx["stamp"])
     assert abs(stamp.st_mtime_ns/1e6-mtime) <= 1 and stamp.st_size == size == part["sizeBytes"]
     assert (start,end,trim) == (part["startSeconds"],part["endSeconds"],part.get("trimEndPts"))
@@ -58,18 +58,21 @@ def source_plan():
     pts, tb = frames["pts"], Fraction(frames["timeBase"])
     with av.open(str(source)) as video:
         stream = video.streams.video[0]
-        assert stream.time_base == tb and frames["partId"] == PART
+        assert stream.time_base == tb and frames["partId"] == part_id
         width,height = stream.width,stream.height
         duration = float(stream.duration*tb)
-        assert stream.start_time + stream.duration >= end/tb
-    assert start <= pts[0]*tb < pts[-1]*tb < end
+        end_pts = trim if trim is not None else (int(Fraction(str(end))/tb) if end is not None else frames["sourceEndPts"])
+        if context:
+            stream.thread_count = 2
+            first = next(i for i, frame in enumerate(video.decode(stream)) if frame.pts == pts[0])
+        else:
+            first = next(s.pipeline.rows(s.pipeline.history("74AA")/"detections.jsonl"))["frameIndex"]
+    assert start <= pts[0]*tb < pts[-1]*tb and pts[-1]<end_pts
     assert all(a<b for a,b in zip(pts,pts[1:]))
-    prior=next(s.pipeline.rows(s.pipeline.history("74AA")/"detections.jsonl"))
-    assert (prior["sourcePts"],prior["sourceTimeBase"],prior["width"],prior["height"])==(pts[0],str(tb),width,height)
-    plan=FramePlan(pts,prior["frameIndex"],str(tb),width,height)
-    meta=dict(partId=PART,matchId=base.DEV["74AA"],width=width,height=height,timeBase=str(tb),frames=len(pts),
-              startPts=int(start/tb),endPts=int(end/tb),first=plan[0],last=plan[len(pts)-1],rawVideoSeconds=duration,
-              sourceSize=size,sourceMtimeNs=stamp.st_mtime_ns,indexSha256=hashlib.sha256(INDEX.read_bytes()).hexdigest())
+    plan=FramePlan(pts,first,str(tb),width,height,part_id=part_id)
+    meta=dict(partId=part_id,matchId=part_id.rsplit("-",1)[0],width=width,height=height,timeBase=str(tb),frames=len(pts),
+              startPts=int(start/tb),endPts=end_pts,first=plan[0],last=plan[len(pts)-1],rawVideoSeconds=duration,
+              sourceSize=size,sourceMtimeNs=stamp.st_mtime_ns,indexSha256=hashlib.sha256(index.read_bytes()).hexdigest())
     return meta,plan
 
 
@@ -83,8 +86,9 @@ def verify_prefix(path,plan):
     return count
 
 
-def detect(out, resume):
-    meta,plan=source_plan()
+def detect(out, resume, context=None, planned=None):
+    meta,plan=planned or source_plan(context)
+    tb=Fraction(meta["timeBase"])
     name,size,half=base.PLAN["models"]["D2"]
     prior=base.read(s.OUT/"D2/run.json")
     profile=dict(base.PLAN["predict"],imgsz=size,half=half)
@@ -96,7 +100,7 @@ def detect(out, resume):
     if digest!=prior["sha256"]:
         raise ValueError("D2 weights hash differs from the 01D run")
     out.mkdir(parents=True,exist_ok=resume)
-    directory=out/PART
+    directory=out/meta["partId"]
     directory.mkdir(exist_ok=resume)
     stamp=dict(source=meta,model=name,weightsSha256=digest,predict=profile)
     config=out/"run-config.json"
@@ -135,7 +139,7 @@ def detect(out, resume):
         next_poll=0
         mode="a" if resume else "x"
         with path.open(mode,encoding="utf8") as f,(out/"resources.jsonl").open("a",encoding="utf8") as resource:
-            remaining=base.decode(plan,contiguous=True) if prefix<len(plan.pts) else ()
+            remaining=base.decode(plan,contiguous=True,source=context[1] if context else None) if prefix<len(plan.pts) else ()
             for row,image in remaining:
                 torch.cuda.synchronize()
                 tick=time.perf_counter()
@@ -145,7 +149,7 @@ def detect(out, resume):
                 assert result.boxes.data.is_cuda
                 boxes=[dict(zip(s.pipeline.BOX_FIELDS,b)) for b in result.boxes.data.cpu().tolist()]
                 print(json.dumps(dict(row,matchId=meta["matchId"],clipFrameIndex=frames,
-                                      timeMs=row["sourcePts"]*1000/90000,detections=boxes)),file=f)
+                                      timeMs=float(row["sourcePts"]*1000*tb),detections=boxes)),file=f)
                 frames+=1
                 total_boxes+=len(boxes)
                 now=time.perf_counter()
@@ -166,7 +170,8 @@ def detect(out, resume):
         plan.start=0
         assert len(plan.pts)==frames==verify_prefix(path,plan)
         if frames>prefix:
-            assert shapes and shapes.issubset(set(map(tuple,prior["shapes"])))
+            assert shapes and all(n==1 and channels==3 and max(h,w)==size and h%32==w%32==0
+                                  for n,channels,h,w in shapes)
         report["status"]="COMPLETED"
     except BaseException as exc:
         report["error"]=f"{type(exc).__name__}: {exc}"
@@ -178,16 +183,17 @@ def detect(out, resume):
         base.write(directory/f"attempt-{attempt:02}.json",report)
     reports=[base.read(p) for p in sorted(directory.glob("attempt-*.json"))]
     base.write(directory/"detection-run.json",dict(stamp,status="COMPLETED",frames=frames,
-        firstTimeMs=1000*start/90000,lastTimeMs=1000*stop/90000,
+        firstTimeMs=float(1000*start*tb),lastTimeMs=float(1000*stop*tb),
         attempts=reports,inferenceSeconds=sum(r["inferenceSeconds"] for r in reports)))
 
 
-def track(out):
+def track(out, context=None, planned=None, offset=0):
     import psutil
     import yaml
-    directory=out/PART
+    meta,plan=planned or source_plan(context)
+    part_id=meta["partId"]
+    directory=out/part_id
     detected=base.read(directory/"detection-run.json")
-    meta,plan=source_plan()
     assert (detected["source"],detected["status"],detected["frames"])==(meta,"COMPLETED",len(plan.pts))
     cfg=yaml.safe_load((s.SETTINGS/"bytetrack-p2.yaml").read_text(encoding="utf8"))
     old=base.read(s.OUT/"D2/association/74AA-design/summary.json")["tracker"]
@@ -198,7 +204,7 @@ def track(out):
     count=observations=0
     segments=[]
     tb=Fraction(meta["timeBase"])
-    part=manifest()
+    part=context[0] if context else manifest()
     proc=psutil.Process()
     resources=[]
     staged=directory/"tracks.partial.jsonl"
@@ -213,9 +219,9 @@ def track(out):
                 if segments:
                     prior=segments[-1]
                     prior["sourceEndPts"]=prior["lastPts"]+1
-                segments.append(dict(partId=PART,segmentId=f"{PART}:S{n}" if n else PART,sourceSegmentId=n,
-                    timeBase=str(tb),continuityId=f"{PART}:gap-{n}" if n else part["continuityId"],
-                    sourceStartPts=pts,matchStartMs=float((pts-plan.pts[0])*tb*1000)))
+                segments.append(dict(partId=part_id,segmentId=f"{part_id}:S{n}" if n else part_id,sourceSegmentId=n,
+                    timeBase=str(tb),continuityId=f"{part_id}:gap-{n}" if n else part["continuityId"],
+                    sourceStartPts=pts,matchStartMs=float(offset+(pts-plan.pts[0])*tb*1000)))
             segments[-1]["lastPts"]=pts
             print(json.dumps(frame),file=stream)
             count+=1
@@ -232,8 +238,9 @@ def track(out):
                                                    config=cfg,resources=resources))
 
 
-def score(out):
-    directory=out/PART
+def score(out, part=None):
+    part=part or manifest()
+    directory=out/part["partId"]
     detected=base.read(directory/"detection-run.json")
     track_run=base.read(directory/"tracking-run.json")
     assert detected["status"]==track_run["status"]=="COMPLETED" and detected["frames"]==track_run["frames"]
@@ -251,7 +258,7 @@ def score(out):
         folder.mkdir()
         start=time.perf_counter()
         print(f"SCORE {name}",flush=True)
-        match.score_part(directory,segments,folder,cfg,windows,manifest()["relativePath"],methods=(name,))
+        match.score_part(directory,segments,folder,cfg,windows,part["relativePath"],methods=(name,))
         elapsed=time.perf_counter()-start
         lengths=[]
         intervals=defaultdict(list)
