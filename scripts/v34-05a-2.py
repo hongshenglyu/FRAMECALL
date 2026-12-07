@@ -44,7 +44,7 @@ def source_rows(path):
         yield event["eventId"], dict(event=event,window=bounds)
 
 
-def replay(path, originals, cfg, rules, region):
+def replay(path, originals, cfg, rules, region, observe_support=None):
     wanted=defaultdict(lambda:defaultdict(list))
     maxima={}
     for key,content in originals.items():
@@ -73,6 +73,8 @@ def replay(path, originals, cfg, rules, region):
             assert value+1e-12>=cfg["scoring"]["minimum_score"]
             points=[(x/w,y/ht) for x,y in row["points"]]
             kind=region_at(region,pts,points)
+            if observe_support is not None:
+                observe_support(pairs[pair], in_scope, kind)
             good=not BAD.intersection(row["qualityFlags"]) and all(
                 tracked[k].get("detectionBbox") and tracked[k].get("detectionIndex") is not None for k in pair)
             for uid in pairs[pair]:
