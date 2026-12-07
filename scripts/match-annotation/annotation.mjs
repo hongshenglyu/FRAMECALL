@@ -42,7 +42,8 @@ function draw() {
   el("coverage").textContent = `待保存起点 ${seconds(coverageStart)} · 已保存 ${state.coverage.length} 个区间`;
   el("events").replaceChildren(...reviewRows(state.events).map(event => {
     const button = document.createElement("button");
-    button.textContent = `${seconds(event.start)} · ${event.visibility} · 修订 ${event.revision}`;
+    const disposition = {CONFIRMED_INITIAL:"初标已确认", REVISED_INITIAL:"已修订初标", UNRESOLVED:"存疑", ADDED:"遗漏补录"};
+    button.textContent = `${seconds(event.start)} · ${disposition[event.reviewDisposition] || event.visibility} · 修订 ${event.revision}`;
     button.onclick = async () => {
       try {
         const id = event.start.partId;
@@ -134,22 +135,51 @@ async function openMatch() {
   setForm(draft.id && !draft.revisesRow && savedRow >= 0 ? { ...draft, revisesRow: savedRow + 1 } : draft);
   await openPart(state.resume?.partId ?? match.parts[0].partId, state.resume);
   if (config.role !== "REFEREE") return;
-  const { events } = await api("/initial/" + match.matchId);
+  el("reviewer-row").hidden = false;
+  const { events, revision } = await api("/initial/" + match.matchId);
   el("initial-review").hidden = false;
+  el("initial-observed").checked = false;
+  el("initial-confirm").onclick = async () => {
+    const ids = [...el("initial-events").querySelectorAll("input:checked")].map(item => item.value);
+    try {
+      const count = ids.length;
+      state = await api("/initial/" + match.matchId, {
+        method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({revision: state.revision, initialRevision: revision, ids,
+          observed: el("initial-observed").checked, reviewer: el("reviewer").value.trim()})
+      });
+      const saved = new Set(ids);
+      for (const box of el("initial-events").querySelectorAll("input")) {
+        if (saved.has(box.value)) { box.disabled = true; box.checked = false; }
+      }
+      el("initial-observed").checked = false;
+      draw();
+      status(`已保存 ${count} 条初标确认`);
+    } catch (error) { status(error.message, true); }
+  };
   el("initial-events").replaceChildren(...events.map(event => {
+    const row = document.createElement("div");
     const button = document.createElement("button");
+    const check = document.createElement("input");
+    const reference = `${event.originalId} · 原始行 ${event.originalRows.join("/")}`;
+    check.type = "checkbox";
+    check.value = event.id;
+    check.dataset.reference = reference;
+    check.setAttribute("aria-label", `确认${reference}`);
+    check.disabled = state.events.some(e => e.reference === reference);
     button.textContent = `${seconds(event.start)} · ${event.visibility} · 原始行 ${event.originalRows.join("/")}`;
     button.onclick = async () => {
       try {
         if (event.start.partId === part.partId) seek(map.pts.indexOf(event.start.sourcePts));
         else await openPart(event.start.partId, event.start);
         const { start, firstContact, end, visibility, sceneType, note } = event;
-        setForm({start, firstContact, end, visibility, sceneType, note,
-          reference: `${event.originalId} · 原始行 ${event.originalRows.join("/")}`});
+        setForm({start, firstContact, end, visibility, sceneType, note, reference,
+          initialSelection: {start, firstContact, end, visibility, sceneType, originalRows: event.originalRows}});
         status("请独立核对初标，可在备注记录分歧及理由");
       } catch (error) { status(error.message, true); }
     };
-    return button;
+    row.append(check, button);
+    return row;
   }));
 }
 
@@ -207,8 +237,21 @@ listen("save", "click", async () => {
   const parent = state.events[event.revisesRow - 1];
   const record = { ...event, id: parent?.id || crypto.randomUUID(), revision: (parent?.revision ?? 0) + 1,
     savedAt: new Date().toISOString(), profile: config.profile, role: config.role };
+  if (config.role === "REFEREE") {
+    record.reviewer = el("reviewer").value.trim();
+    if (!record.reviewer) throw Error("请填写裁判姓名或编号");
+    const source = event.initialSelection;
+    const unchanged = source && ["start","firstContact","end","visibility","sceneType"].every(k =>
+      JSON.stringify(event[k] ?? null) === JSON.stringify(source[k] ?? null));
+    record.reviewDisposition = visibility === "INSUFFICIENT_VIEW" || sceneType === "UNCLEAR" ? "UNRESOLVED" :
+      (unchanged ? "CONFIRMED_INITIAL" : event.reference ? "REVISED_INITIAL" : "ADDED");
+  }
   if (!parent) delete record.revisesRow;
   await save({ events: [...state.events, record], draft: null }, "事件已保存");
+  if (config.role === "REFEREE" && event.reference) {
+    const checkbox = [...el("initial-events").querySelectorAll("input")].find(box => box.dataset.reference === event.reference);
+    if (checkbox) { checkbox.checked = false; checkbox.disabled = true; }
+  }
   setForm();
 });
 listen("new", "click", () => setForm());

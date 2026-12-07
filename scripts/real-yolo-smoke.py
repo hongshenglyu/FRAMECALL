@@ -63,9 +63,10 @@ def run(args: argparse.Namespace, out: Path) -> dict:
     else:
         source, part = manifest_source(args)
     before = (source.stat().st_size, source.stat().st_mtime_ns)
-    weights_meta = json.loads((ROOT/'config/yolov8n.weights.json').read_text(encoding='utf8'))
+    weights_meta = getattr(args, 'weights_meta', None) or json.loads((ROOT/'config/yolov8n.weights.json').read_text(encoding='utf8'))
     weights = ROOT/weights_meta['localPath']
-    digest = hashlib.sha256(weights.read_bytes()).hexdigest()
+    with weights.open('rb') as file:
+        digest = hashlib.file_digest(file, 'sha256').hexdigest()
     if digest != weights_meta['sha256']:
         raise RuntimeError('WEIGHTS_HASH_MISMATCH')
 
@@ -78,11 +79,22 @@ def run(args: argparse.Namespace, out: Path) -> dict:
     frames = detections = nonempty = 0
     counts = []
     first_time = last_time = None
+    last_duration = 0
     last_annotated = None
     inference_seconds = 0.0
     frame_devices = set()
     clip_start = Fraction(str(args.start_seconds))
-    clip_end = clip_start + Fraction(str(args.duration_seconds))
+    clip_end = None if args.duration_seconds is None else clip_start + Fraction(str(args.duration_seconds))
+    predict = getattr(args, 'predict', dict(device=0, batch=1, imgsz=args.imgsz, conf=args.conf,
+                                           classes=[0], verbose=False, save=False))
+    shapes = set()
+    if predict.get('half'):
+        def verify_precision(_module, inputs):
+            tensor = inputs[0]
+            if not tensor.is_cuda or tensor.dtype != torch.float16:
+                raise RuntimeError('D2_REQUIRES_CUDA_FP16')
+            shapes.add(tuple(tensor.shape))
+        model.model.register_forward_pre_hook(verify_precision)
     source_bounds = getattr(args, 'source_bounds', None)
     render = getattr(args, 'render', True)
     output_tb = Fraction(1, 90000)
@@ -92,6 +104,7 @@ def run(args: argparse.Namespace, out: Path) -> dict:
     output_video = av.open(str(out/'annotated.mp4'), 'w') if render else nullcontext()
     with av.open(str(source), mode='r') as video, (out/'detections.jsonl').open('w', encoding='utf8') as data, output_video as rendered:
         stream = video.streams.video[0]
+        media_origin_ms = (video.start_time or 0) / 1000
         stream.thread_count = 2
         if render:
             encoder = rendered.add_stream('libx264', rate=max(1, round(float(stream.average_rate))))
@@ -116,7 +129,7 @@ def run(args: argparse.Namespace, out: Path) -> dict:
                 if index % 3000 == 0:
                     print('DECODING_PREFIX', index, round(float(relative), 2), flush=True)
                 continue
-            if position >= end:
+            if end is not None and position >= end:
                 break
             if last_time is not None and timestamp <= last_time:
                 raise RuntimeError('NON_MONOTONIC_SOURCE_PTS')
@@ -126,8 +139,7 @@ def run(args: argparse.Namespace, out: Path) -> dict:
             torch.cuda.synchronize(0)
             infer_start = time.perf_counter()
             with torch.inference_mode():
-                result = model.predict(image, device=0, batch=1, imgsz=args.imgsz, conf=args.conf,
-                                       classes=[0], verbose=False, save=False)[0]
+                result = model.predict(image, **predict)[0]
             torch.cuda.synchronize(0)
             inference_seconds += time.perf_counter()-infer_start
             if result.boxes.data.device.type != 'cuda':
@@ -159,6 +171,7 @@ def run(args: argparse.Namespace, out: Path) -> dict:
                 output_frame.time_base = output_tb
                 for packet in encoder.encode(output_frame):
                     rendered.mux(packet)
+            last_duration = frame.duration*frame.time_base if frame.duration else (timestamp-last_time if last_time else 0)
             last_time = timestamp
             frames += 1
             detections += len(boxes)
@@ -187,9 +200,11 @@ def run(args: argparse.Namespace, out: Path) -> dict:
             'sourceAverageFpsRational': fps_rational, 'requestedStartSeconds': args.start_seconds,
             'requestedDurationSeconds': args.duration_seconds, 'firstTimeMs': float(first_time*1000),
             'lastTimeMs': float(last_time*1000), 'sampledPtsSpanSeconds': float(last_time-first_time),
+            'lastDurationMs': float(last_duration*1000), 'mediaOriginMs': media_origin_ms,
             'frames': frames, 'personDetections': detections, 'framesWithPersons': nonempty,
             'personsPerFrame': {'min': min(counts), 'max': max(counts), 'mean': detections/frames},
             'imgsz': args.imgsz, 'batch': 1, 'confidenceThreshold': args.conf, 'classes': [0], 'stride': 1,
+            'predict': predict, 'tensorShapes': sorted(shapes),
             'elapsedSecondsIncludingPrefixDecode': elapsed, 'inferenceSeconds': inference_seconds,
             'inferenceFramesPerSecond': frames/inference_seconds,
             'peakAllocatedMiB': torch.cuda.max_memory_allocated(0)/1024**2,

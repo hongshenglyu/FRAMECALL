@@ -12,8 +12,8 @@ j=importlib.import_module("v34-05a-2")
 q=importlib.import_module("v34-06b-3")
 b,root=j.base,j.root
 OUT=root/"v34-07"
-CFG=b.read(j.OUT/"verified/full/summary.json")
-A,RULES=CFG["A"],CFG["config"]
+A=j.s.contact.four_methods(b.read(j.s.SETTINGS/"contact-candidates.json"))
+RULES=b.read(j.s.SETTINGS/"contact-joint.052.dev.json")
 WINDOW=Fraction(3,2)
 MIN_SPAN=Fraction(1,5)
 SEED=3407
@@ -99,12 +99,14 @@ def supported_intervals(originals):
     return starts
 
 
-def evidence(path, originals, retain=None):
+def evidence(path, originals, retain=None, check=None):
     starts=supported_intervals(originals)
     active=defaultdict(list)
     maxima=defaultdict(lambda:[0,0.])
     stream=j.h.features.FeatureStream(A)
     for frame,refs in frames_with_scale(path):
+        if check:
+            check()
         index=frame["frameIndex"]
         for pair,uid,last in starts.pop(index,()):
             active[pair].append((uid,last))
@@ -194,6 +196,27 @@ def outcome(size, config):
     return "pass"
 
 
+def selection_hit(hit, good, size, config):
+    if not good or size is None or hit["score"]<RULES["maintainScore"]:
+        return None
+    return dict(hit,region="NEAR_PLAY" if outcome(size,config)=="pass" else "OTHER_PLAY")
+
+
+def select_v1(path, originals, config, check=None):
+    from roi_intervals import ObservationFile
+    with ObservationFile(A,j.h.usable,j.h.Observations) as obs:
+        hits=[]
+        unknown=set()
+        for hit,good,size,_,missing in evidence(path,originals,obs.put,check):
+            if missing:
+                unknown.add(hit["uid"][0])
+            accepted=selection_hit(hit,good,size,config)
+            if accepted:
+                hits.append(accepted)
+        processes=j.organize(hits,obs,originals,RULES)
+    return processes,sorted(unknown-{key for p in processes for key in p["candidateIds"]})
+
+
 def score_part(folder, score, target, configs):
     from roi_intervals import ObservationFile
     begun=time.perf_counter()
@@ -227,10 +250,10 @@ def score_part(folder, score, target, configs):
                 stage[tag][key].add(uid)
                 if not good:
                     stage[tag]["poor_quality"].add(uid)
-                if not good or missing or hit["score"]<RULES["maintainScore"]:
+                accepted=selection_hit(hit,good,size,config)
+                if not accepted:
                     continue
-                hit_region="NEAR_PLAY" if key=="pass" else "OTHER_PLAY"
-                hits[tag].append(dict(hit,region=hit_region))
+                hits[tag].append(accepted)
                 if key=="pass" and hit["score"]>=RULES["triggerScore"]:
                     stage[tag]["seed"].add(uid)
             if hit["score"]>peaks[uid[0]].get("score",-1):

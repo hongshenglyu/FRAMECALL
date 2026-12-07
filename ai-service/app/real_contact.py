@@ -1,17 +1,21 @@
 """Upload adapter for the verified P1/P2 scripts and P3/P4 modules. No mock fallback."""
 from pathlib import Path
 from types import SimpleNamespace
+from fractions import Fraction
+from collections import defaultdict
 import importlib.util
 import json
+import os
+import sys
 import threading
 import time
 
 from .schemas import AnalysisResult, DisputeEventResult, ProgressUpdate
 from .security import send_progress
-from .contact_candidates import analyze_frames
-from .contact_clips import plan_windows, extract_windows
+from .contact_clips import plan_windows
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT/'scripts'))
 GPU = threading.Lock()
 
 
@@ -59,7 +63,6 @@ def plan_review_windows(events, tracks, config):
 
 
 def execute(request, check):
-    import av
     import yaml
     out = Path(request.output_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -72,53 +75,83 @@ def execute(request, check):
     def write(name, value):
         (out/name).write_text(json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False), encoding='utf8')
     progress('EXTRACTING', 8)
-    with av.open(request.video_path) as container:
-        stream = container.streams.video[0]
-        duration = float(stream.duration*stream.time_base) if stream.duration is not None else float('inf')
+    def read(path):
+        return json.loads(path.read_text(encoding='utf8'))
+    plan = read(ROOT/'scripts/v34-01.json')
+    name, size, half = plan['models']['D2']
+    weights = Path(os.getenv('FRAMECALL_D2_WEIGHTS', str(ROOT/'storage/experiments/v34-01/weights/yolov8l.pt')))
+    if not weights.is_file():
+        raise RuntimeError('D2_WEIGHTS_MISSING')
+    predict = dict(plan['predict'], imgsz=size, half=half)
     progress('DETECTING', 15)
     detection = script('real-yolo-smoke').run(SimpleNamespace(video_path=request.video_path, task_id=request.task_id,
-        start_seconds=0, duration_seconds=duration, imgsz=640, conf=0.10, check_cancel=check), out)
+        start_seconds=0, duration_seconds=None, imgsz=size, conf=predict['conf'], render=False, predict=predict,
+        weights_meta=dict(localPath=str(weights.resolve()), sha256=plan['weightsSha256'][name]), check_cancel=check), out)
     write('detection-run.json', detection)
-    rows = [json.loads(line) for line in (out/'detections.jsonl').read_text(encoding='utf8').splitlines()]
     progress('TRACKING', 50)
     config = yaml.safe_load((ROOT/'config/bytetrack-p2.yaml').read_text(encoding='utf8'))
-    tracks, tracking = script('real-bytetrack').associate(rows, config, 1.0, check_cancel=check)
-    with (out/'tracks.jsonl').open('w', encoding='utf8') as file:
-        for row in tracks:
-            file.write(json.dumps(row, ensure_ascii=False)+'\n')
+    pipeline = script('real-contact-match')
+    path = out/'tracks.jsonl'
+    bounds = {}
+    def retain(row):
+        check()
+        pts = row['sourcePts']
+        segment = bounds.setdefault(row['segmentId'], [pts, pts, pts, row['sourceTimeBase']])
+        segment[1], segment[2] = segment[2], pts
+        file.write(json.dumps(row, ensure_ascii=False)+'\n')
+    with path.open('w', encoding='utf8') as file:
+        tracking = pipeline.associate_file(out/'detections.jsonl', detection, config, retain)
     write('tracking-run.json', tracking)
     progress('EVENT_ANALYSIS', 68)
-    candidates = analyze_frames(tracks, json.loads((ROOT/'config/contact-candidates.json').read_text(encoding='utf8')), emit=lambda _:check())
-    write('candidates.json', candidates)
-    events = candidates['methods']['combined']
-    first, last = rows[0]['timeMs'], rows[-1]['timeMs']
+    window = read(ROOT/'config/contact-clips.json')
+    originals = {}
+    def keep(_method, event):
+        first, previous, last, time_base = bounds[event['segmentId']]
+        tb = Fraction(time_base)
+        step = round(Fraction(str(detection['lastDurationMs'])) / (1000*tb)) if event['segmentId']==max(bounds) else last-previous
+        to_pts = lambda ms: round(Fraction(str(ms)) / (1000*tb))
+        originals[event['eventId']] = dict(event=event, window=(
+            max(first, to_pts(event['startTimeMs']-window['before_ms'])),
+            min(last+max(1, step), to_pts(event['endTimeMs']+window['after_ms']))))
+    def frames():
+        for row in pipeline.rows(path):
+            check()
+            yield row
+    candidates = pipeline.score_tracks(frames(), read(ROOT/'config/contact-candidates.json'), keep, ['combined'])
+    first, last = detection['firstTimeMs'], detection['lastTimeMs']
     source = dict(matchId=None, partId=None, localScopeId=f'UPLOAD-T{request.task_id}', identityStatus='UNCONFIRMED_UPLOAD',
                   relativePath=Path(request.video_path).name, timeline='UPLOADED_FILE_PTS',
-                  sampleStartTimeMs=first, sampleEndTimeMs=last)
-    progress('CLIPPING', 82)
-    windows = plan_review_windows(events, tracks, json.loads((ROOT/'config/contact-clips.json').read_text(encoding='utf8'))) if events else []
-    if windows:
-        extract_windows(request.video_path, windows, events, out, check_cancel=check)
+                  sampleStartTimeMs=first, sampleEndTimeMs=last, mediaOriginMs=detection['mediaOriginMs'])
+    progress('CLIPPING', 82)  # Produce exact source windows instead of repeatedly encoding the upload.
+    select = script('v34-07')
+    processes, unknown = select.select_v1(path, originals, read(ROOT/'config/contact-visibility.07.dev.json')['V1'], check)
+    write('candidates.json', dict(A=originals, V1=processes, unknown=unknown, statistics=candidates['statistics']))
+    groups = defaultdict(list)
+    for process in processes:
+        groups[process['seed']['uid'][0]].append(process)
     results = []
-    for event in events:
-        clip = next((w for w in windows if event['eventId'] in w['eventIds']), None)
+    for key, item in sorted(originals.items(), key=lambda kv: kv[1]['event']['peakTimeMs']):
+        event = item['event']
         peak = event['peakEvidence']
         metrics = [dict(name='min_distance', value=event['minNormalizedDistance'], unit='框高', description='最小归一化距离')]
         for name, field, reason in [('closing_speed','closingSpeedHeightPerSecond','closingUnavailableReason'),
                                     ('relative_velocity_delta','relativeVelocityChangeHeightPerSecond','velocityChangeUnavailableReason')]:
             metrics.append(dict(name=name, value=peak[field], unit='框高/秒', description='局部图像平面运动证据', unavailableReason=peak[reason]))
-        metadata = dict(source=source, candidate=event, clip=clip,
-                        clipPeakTimeMs=event['peakTimeMs']-clip['firstSourceTimeMs'] if clip else None)
+        tb = Fraction(event['sourceTimeBase'])
+        lo, hi = item['window']
+        media = dict(kind='SOURCE', startPts=lo, endPts=hi, timeBase=str(tb), segmentId=event['segmentId'],
+                     startMs=float(lo*tb*1000), endMs=float(hi*tb*1000))
+        metadata = dict(source=source, candidate=event, reviewWindow=media, v1Processes=groups[key])
         results.append(DisputeEventResult(externalId=event['eventId'], eventType='CONTACT', riskLevel='UNCERTAIN',
-            timestampMs=round(event['peakTimeMs']), windowStartMs=round(event['startTimeMs']), windowEndMs=round(event['endTimeMs']),
+            timestampMs=round(event['peakTimeMs']), windowStartMs=round(media['startMs']), windowEndMs=round(media['endMs']),
             involvedTrackIds=[int(p['trackKey'].rsplit(':T',1)[1]) for p in event['trackParticipants']],
             summary='真实接触候选，需人工复核；非犯规概率或自动判罚', evidenceMetrics=metrics, trackBoxes=[],
-            keyframePath=str(out/f"{event['eventId']}.jpg") if clip else '', clipPath=str(out/clip['file']) if clip else '',
+            keyframePath='', clipPath='',
             confidence=event['candidateScore'], contactMetadata=metadata))
     check()
     metrics = dict(mode='REAL_CONTACT', mockFallback=False, source=source, detection=detection,
-                   tracking=tracking, candidateStatistics=candidates['statistics'], originalCandidates=len(events),
-                   clips=len(windows), boundCandidates=sum(bool(e.clip_path) for e in results),
+                   tracking=tracking, candidateStatistics=candidates['statistics'], originalCandidates=len(results),
+                   v1Processes=len(processes), clips=0, boundCandidates=len(results),
                    elapsedSeconds=time.perf_counter()-started, stages=stages)
     result = AnalysisResult(taskId=request.task_id, status='SUCCEEDED', stage='COMPLETED', progressPercent=100,
         resultJsonPath=str(out/'analysis_result.json'), events=results, metrics=metrics)

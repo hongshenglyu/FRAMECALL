@@ -20,7 +20,9 @@ label{display:block}textarea{box-sizing:border-box;width:100%}.row{display:flex;
 <header><h1>FRAMECALL 整场人工标注</h1>
   <div class="row"><label>比赛 <select id="match"></select></label><label>分段 <select id="part"></select></label>
     <button id="next">下一分段</button><button id="resume">回到保存位置</button><a id="export">导出 JSON</a></div>
-  <p id="profile"></p><output id="status" role="status"></output>
+  <p id="profile"></p>
+  <label id="reviewer-row" hidden>裁判姓名或负责人分配的编号 <input id="reviewer" maxlength="80"></label>
+  <output id="status" role="status"></output>
 </header>
 <section><h2>原片</h2><video id="video" controls preload="metadata"></video>
   <div class="row"><button id="previous-frame">上一帧</button><button id="next-frame">下一帧</button>
@@ -44,6 +46,8 @@ label{display:block}textarea{box-sizing:border-box;width:100%}.row{display:flex;
   <h2>已保存事件</h2><div id="events"></div>
   <details id="initial-review" hidden><summary>以已有初标为复核起点</summary>
     <p>选择一项定位原片。核对后可修订时间、类别和备注，再保存独立记录。不同原始行分别显示。新增遗漏用「新记录」，连续观看范围另行保存。</p>
+    <label><input id="initial-observed" type="checkbox">我已实际核对并认可勾选的初标</label>
+    <button id="initial-confirm">保存勾选的确认</button>
     <div id="initial-events"></div>
   </details>
 </section>

@@ -5,7 +5,6 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
-from fractions import Fraction
 from fastapi import HTTPException
 from app.schemas import AnalysisRequest
 from app import real_contact, main
@@ -56,20 +55,19 @@ class AdapterContracts(TestCase):
 
     def test_zero_candidates_stays_zero_without_placeholder_media(self):
         with TemporaryDirectory() as directory:
+            weights = Path(directory) / 'fixture.pt'
+            weights.touch()
             rows=[dict(matchId='SYNTHETIC',partId='LOCAL',segmentId=0,frameIndex=i,timeMs=i*40,sourcePts=i,
                        sourceTimeBase='1/25',width=10,height=10,detections=[]) for i in range(3)]
             def detect(args,out):
+                self.assertEqual((args.imgsz, args.predict['half']), (1280, True))
                 (out/'detections.jsonl').write_text('\n'.join(json.dumps(r) for r in rows))
-                return {'fixture':True}
-            def associate(rows,*args,**kwargs):
-                return [dict(r,tracks=[]) for r in rows],{'fixture':True}
-            video=SimpleNamespace(streams=SimpleNamespace(video=[SimpleNamespace(duration=3,time_base=Fraction(1,25))]))
-            from contextlib import nullcontext
-            with patch('av.open',return_value=nullcontext(video)), patch.object(real_contact,'send_progress'), \
-                 patch.object(real_contact,'script',side_effect=lambda name:SimpleNamespace(run=detect,associate=associate)), \
-                 patch.object(real_contact,'extract_windows') as cut:
+                return dict(frames=3, firstTimeMs=0, lastTimeMs=80, lastDurationMs=40, mediaOriginMs=0)
+            script = real_contact.script
+            with patch.dict('os.environ', FRAMECALL_D2_WEIGHTS=str(weights)), patch.object(real_contact,'send_progress'), \
+                 patch.object(real_contact,'script',side_effect=lambda name: SimpleNamespace(run=detect) if name == 'real-yolo-smoke' else script(name)):
                 result=real_contact.execute(self.request(directory),lambda:None)
             self.assertEqual(result.events,[])
             self.assertEqual(result.metrics['clips'],0)
             self.assertEqual(result.metrics['originalCandidates'],0)
-            cut.assert_not_called()
+            self.assertEqual(result.metrics['v1Processes'],0)

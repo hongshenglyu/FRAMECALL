@@ -1,4 +1,5 @@
 import { createServer } from "node:http";
+import { randomUUID } from "node:crypto";
 import { createReadStream, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { execFile } from "node:child_process";
@@ -158,11 +159,49 @@ createServer(async (request, response) => {
     if (resource === "media" && parts.has(id)) return video(request, response, parts.get(id));
     if (resource === "frames" && parts.has(id)) return json(await frameMap(parts.get(id)));
     if (resource === "matches") return json({ matches, role, profile });
-    if (resource === "initial" && role === "REFEREE" && request.method === "GET") {
+    if (resource === "initial" && role === "REFEREE" && ["GET", "POST"].includes(request.method)) {
       if (!matches.some(match => match.matchId === id)) return json({ error: "未找到比赛" }, 404);
       const file = join("storage", "annotations", "full-match", "INITIAL", `owner-${id}.json`);
-      const events = existsSync(file) ? reviewRows(JSON.parse(readFileSync(file, "utf8")).events) : [];
-      return json({ events });
+      const initial = () => existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : { revision: 0, events: [] };
+      if (request.method === "GET") {
+        const state = initial();
+        return json({ events: reviewRows(state.events), revision: state.revision });
+      }
+      if (request.headers.origin !== origin) return json({ error: "请从本地标注页面确认" }, 403);
+      const chunks = [];
+      for await (const chunk of request) chunks.push(chunk);
+      const { revision, initialRevision, ids, observed, reviewer } = JSON.parse(Buffer.concat(chunks));
+      const target = join(directory, `${profile}-${id}.json`);
+      const state = existsSync(target) ? JSON.parse(readFileSync(target, "utf8")) :
+        { revision: 0, events: [], coverage: [], draft: null, resume: null };
+      const source = initial();
+      if (state.revision !== revision || source.revision !== initialRevision) {
+        return json({ error: "保存版本冲突，请重新打开比赛" }, 409);
+      }
+      if (observed !== true || !Array.isArray(ids) || !ids.length || new Set(ids).size !== ids.length) {
+        return json({ error: "请勾选已实际核对并认可的记录" }, 400);
+      }
+      if (typeof reviewer !== "string" || !reviewer.trim() || reviewer.length > 80) {
+        return json({ error: "请填写裁判姓名或编号" }, 400);
+      }
+      const byId = new Map(reviewRows(source.events).map(e => [e.id, e]));
+      const known = new Set(state.events.map(e => e.reference));
+      const now = new Date().toISOString(), batch = randomUUID();
+      for (const key of ids) {
+        const e = byId.get(key);
+        if (!e) return json({ error: "初标记录不存在，请重新打开比赛" }, 400);
+        const {start, firstContact, end, visibility, sceneType, note, originalId, originalRows} = e;
+        const reference = `${originalId} · 原始行 ${originalRows.join("/")}`;
+        if (known.has(reference)) return json({ error: "勾选中包含已有裁定，请刷新后查看" }, 409);
+        state.events.push({start, firstContact, end, visibility, sceneType, note, reference,
+          id: randomUUID(), revision: 1, savedAt: now, profile, role, reviewer: reviewer.trim(),
+          reviewDisposition: 'CONFIRMED_INITIAL',
+          initialConfirmation: { batch, initialRevision, originalId, originalRows } });
+      }
+      state.revision++;
+      writeFileSync(target + ".tmp", JSON.stringify(state, null, 2));
+      renameSync(target + ".tmp", target);
+      return json(state);
     }
     if (resource === "state" || resource === "export") {
       const match = matches.find(entry => entry.matchId === id);

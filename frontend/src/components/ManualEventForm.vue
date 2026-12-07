@@ -2,7 +2,7 @@
   <div class="panel" style="margin-top: 16px">
     <div class="panel-title">手动补录争议事件</div>
     <el-form :model="form" inline>
-      <el-form-item label="类型">
+      <el-form-item v-if="!contact" label="类型">
         <el-select v-model="form.eventType" style="width: 140px">
           <el-option label="犯规" value="FOUL" />
           <el-option label="手球" value="HANDBALL" />
@@ -13,7 +13,7 @@
         <el-input-number v-model="form.timestampMs" :min="0" />
       </el-form-item>
       <el-form-item label="涉事ID">
-        <el-input v-model="trackText" placeholder="7,12" style="width: 120px" />
+          <el-input v-model="trackText" placeholder="可留空" style="width: 120px" />
       </el-form-item>
       <el-form-item label="备注">
         <el-input v-model="form.summary" style="width: 260px" />
@@ -24,27 +24,32 @@
 </template>
 
 <script setup>
-import { reactive, ref } from 'vue'
+import { reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api } from '../api/client'
 
-const props = defineProps({ taskId: { type: Number, required: true } })
+const props = defineProps({ taskId: { type: Number, required: true }, contact: Boolean, positionMs: Number })
 const emit = defineEmits(['created'])
-const trackText = ref('7,12')
+const trackText = ref('')
 const form = reactive({
   eventType: 'FOUL',
   timestampMs: 0,
   summary: '人工补录争议事件'
 })
+watch(() => props.positionMs, value => { if (Number.isFinite(value)) form.timestampMs = value }, { immediate: true })
 
 async function create() {
   const involvedTrackIds = trackText.value
     .split(',')
+    .filter(v => v.trim())
     .map((v) => Number(v.trim()))
     .filter((v) => !Number.isNaN(v))
-  await api.post('/events/manual', { ...form, taskId: props.taskId, involvedTrackIds })
-  ElMessage.success('已添加人工事件')
-  emit('created')
+  try {
+    const { data } = await api.post('/events/manual', { ...form, eventType: props.contact ? 'CONTACT' : form.eventType,
+      taskId: props.taskId, involvedTrackIds })
+    ElMessage.success('已添加人工事件')
+    emit('created', data)
+  } catch { ElMessage.error('人工事件未保存') }
 }
 </script>
 

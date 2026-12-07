@@ -89,6 +89,10 @@ public class EventController {
     @PostMapping("/manual")
     public Map<String, Object> manual(@Valid @RequestBody ManualEventRequest request) {
         return history.withTask(request.taskId(),task->{
+            boolean contact = "REAL_CONTACT".equals(task.getAnalysisMode());
+            if (request.timestampMs() < 0 || contact && request.eventType() != EventType.CONTACT) {
+                throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, "Invalid manual event");
+            }
             DisputeEvent event = new DisputeEvent();
             event.setTask(task);
             event.setAttemptId(history.currentAttemptId(task));
@@ -100,8 +104,9 @@ public class EventController {
             event.setWindowEndMs(request.timestampMs() + 3000);
             event.setSummary(request.summary());
             event.setConfidence(0.0);
-            event.setKeyframePath(task.getVideo().getOriginalPath());
-            event.setClipPath(task.getVideo().getOriginalPath());
+            event.setKeyframePath(contact ? "" : task.getVideo().getOriginalPath());
+            event.setClipPath(contact ? "" : task.getVideo().getOriginalPath());
+            if (contact) event.setContactMetadataJson("{\"manual\":true,\"source\":{\"timeline\":\"UPLOADED_FILE_PTS\"}}");
             event.setInvolvedTrackIds(String.join(",", request.involvedTrackIds().stream().map(String::valueOf).toList()));
             event.setEvidenceJson("[]");
             event.setTrackBoxesJson("[]");

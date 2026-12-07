@@ -24,20 +24,22 @@ Use filesystem ACLs: these checks do not provide atomic protection from maliciou
 filesystem writers. `/health` is public and minimal; Swagger/OpenAPI endpoints are disabled.
 
 The HTTP endpoint accepts explicit `mode: REAL_CONTACT` for the real upload pipeline.
-This route requires CUDA and the pinned local YOLOv8n weights (SHA256 checked), then reuses
-the P1 detection script, P2 BYTETracker adapter, P3 candidates and P4 PTS clip extractor.
+This route uses D2 (YOLOv8l, 1280, FP16, CUDA) with the settings and weight hash in
+`scripts/v34-01.json`, the original ByteTrack adapter, combined A scoring and W0
+source windows. The workbench offers the fixed V1 selection as an optional queue.
 It never calls the legacy analyzer or falls back to mock results. Failures return an error;
 zero candidates remain zero. Calls with omitted mode retain the historical MOCK contract;
 non-mock detector/tracker environment settings in that legacy route are still rejected.
 
 For REAL_CONTACT, reuse `ai-service/.venv-yolo` or install `requirements-real-contact.txt`
 into a dedicated Python 3.11 environment. Place the registered model at
-`models/yolo/v8.3.0/yolov8n.pt`; do not download it again when already present.
+`storage/experiments/v34-01/weights/yolov8l.pt`, or set `FRAMECALL_D2_WEIGHTS` to
+the absolute path of the same registered file.
 Configure the three private service variables above and start **one** Uvicorn worker:
 `python -m uvicorn app.main:app --host 127.0.0.1 --port 8001` from `ai-service`.
 Spring uses corresponding `FRAMECALL_AI_SERVICE_TOKEN`, `FRAMECALL_STORAGE_ROOT`,
 `FRAMECALL_CALLBACK_BASE_URL` and `FRAMECALL_AI_SERVICE_URL`; both services must share
-the same absolute storage path. Use the existing backend private H2 configuration.
+the same absolute storage path. Use the existing private backend database configuration.
 YOLO sync/autoinstall/download should stay disabled (`YOLO_OFFLINE=true`,
 `YOLO_AUTOINSTALL=false`, local `YOLO_CONFIG_DIR`).
 
@@ -47,15 +49,15 @@ The existing task worker sends `mode=REAL_CONTACT` to FastAPI and accepts only C
 events with real-mode metrics. Progress includes DETECTING, TRACKING, EVENT_ANALYSIS,
 CLIPPING and completion; existing cancellation/attempt barriers still apply.
 The adapter serializes GPU work within the one service process and checks cancellation
-in detection, association, candidate analysis and extraction; it adds no scheduler.
+in detection, association, candidate analysis and source window binding.
 
 Uploads without confirmed official identity use `UPLOAD-T<taskId>` scope keys in local
 track/candidate data; source metadata keeps official matchId/partId null and labels the
 timeline UPLOADED_FILE_PTS. Each attempt stores detections.jsonl, tracks.jsonl,
-candidates.json, detection/tracking run logs, selected MP4/JPEG media and
-analysis_result.json beneath the existing task attempt directory. Source PTS and local
-clip offsets remain distinct. All candidates are kept, including ones outside the
-small representative set of review clips. Scores are review priorities, never foul
+candidates.json, detection/tracking run logs and analysis_result.json beneath the
+existing task attempt directory. Review windows seek in the original uploaded media.
+Source PTS and player offsets remain distinct. All original A predictions are kept.
+Scores are review priorities, never foul
 probabilities; COCO person includes possible referees and sideline people.
 
 The optional detector/tracker/pose instructions below describe the **legacy fixtures**,

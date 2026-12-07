@@ -99,28 +99,46 @@
           <p class="muted">由另一位真实裁判使用本人账号复核。同账号记录属于自查；不同账号也不能代替裁判身份与资质确认。</p>
         </template>
         <template v-else-if="isContactTask">
-          <p class="muted">保留{{ selectedTask.events.length }}个原始候选；默认按复核片段合并展示。评分不是犯规概率。</p>
-          <el-checkbox v-model="showAllCandidates">显示全部原始候选（含未提取片段）</el-checkbox>
+          <p class="muted">原 A 候选 {{ originalCount }} 条 · V1 精选过程 {{ v1Count }} 条。播放入口可共享，证据独立保留。</p>
+          <el-radio-group v-model="queueMode">
+            <el-radio-button label="A">原 A 完整候选库</el-radio-button>
+            <el-radio-button v-if="hasV1" label="V1">V1 精选</el-radio-button>
+          </el-radio-group>
+          <p v-if="queueMode === 'V1'" class="muted">可选复核线索。遗漏查找请使用原 A 和原片。</p>
+          <div v-if="isUpload" class="frame-toolbar">
+            <label>争议时间起点（秒） <el-input-number v-model="queryStart" :min="0" /></label>
+            <label>终点（秒，可空） <el-input-number v-model="queryEnd" :min="queryStart || 0" /></label>
+            <el-button @click="locateSource">定位原片</el-button>
+            <el-button @click="queryStart = queryEnd = undefined">清除时间查询</el-button>
+          </div>
+          <video v-if="isUpload && sourceOpen" ref="sourcePlayer" class="review-video" controls preload="metadata"
+            :src="fileUrl('video', selectedTask.videoId)" @loadedmetadata="seekSource" />
+          <el-button v-if="sourceOpen && isUpload" @click="captureManual">用原片当前时间补录</el-button>
         </template>
         <div class="event-grid">
-          <div v-for="event in displayedEvents" :key="event.id" class="event-card" :class="{ active: selectedEvent?.id === event.id }" @click="selectEvent(event)">
-            <img v-if="isImagePath(event.keyframePath)" :src="fileUrl('event', event.id, 'keyframe')" />
-            <div v-else class="event-card-placeholder">无关键帧</div>
+          <div v-for="row in displayedEvents" :key="row.key" class="event-card" :class="{ active: selectedKey === row.key }" @click="selectRow(row)">
+            <img v-if="isImagePath(row.event.keyframePath)" :src="fileUrl('event', row.event.id, 'keyframe')" />
+            <div v-else-if="!row.window && !isUpload" class="event-card-placeholder">无关键帧</div>
             <div class="event-card-body">
-              <el-tag :type="riskTag(event.riskLevel)">{{ isPilotTask ? '试标素材 · 人工状态见标注记录' : event.eventType === 'CONTACT' ? '身体接触候选 · 待人工复核' : `${event.eventType} / ${event.riskLevel}` }}</el-tag>
-              <div style="margin-top: 8px; font-weight: 700">{{ formatTime(event.timestampMs) }}</div>
-              <div class="muted">{{ event.summary }}</div>
-              <div v-if="isPilotTask" class="muted">{{ event.externalId }}</div>
-              <div class="muted">ID: {{ event.involvedTrackIds }}</div>
-              <div v-if="eventSelection !== 'current'" class="muted">{{ event.attemptAssociation }} / {{ event.attemptId || 'LEGACY' }}</div>
+              <el-tag :type="riskTag(row.event.riskLevel)">{{ isPilotTask ? '试标素材' : row.event.externalId.startsWith('MANUAL-') ? '人工补录' : row.event.eventType === 'CONTACT' ? '接触候选' : `${row.event.eventType} / ${row.event.riskLevel}` }}</el-tag>
+              <div style="margin-top: 8px; font-weight: 700">{{ row.window ? `${formatTime(row.window.startMs - row.origin)}–${formatTime(row.window.endMs - row.origin)}` : formatTime(row.event.timestampMs) }}</div>
+              <div v-if="!row.window" class="muted">{{ row.event.summary }}</div>
+              <div v-if="isPilotTask" class="muted">{{ row.event.externalId }}</div>
+              <div v-if="row.event.involvedTrackIds" class="muted">轨迹 {{ row.event.involvedTrackIds }}</div>
+              <div v-if="row.processes.length || row.linked.length > 1" class="muted">{{ row.processes.length || row.linked.length }} 条证据</div>
+              <div v-if="eventSelection !== 'current'" class="muted">{{ row.event.attemptAssociation }} / {{ row.event.attemptId || 'LEGACY' }}</div>
             </div>
           </div>
         </div>
+        <el-pagination v-if="queueRows.length > pageSize" v-model:current-page="page" :page-size="pageSize"
+          :total="queueRows.length" layout="prev, pager, next, total" />
 
         <el-divider />
         <EventDetail v-if="selectedEvent" :event="selectedEvent" :related-events="relatedEvents"
+          :playback="selectedRow" :continuous="continuous"
           :source-video-id="selectedTask.videoId" @select-event="selectEvent" @reviewed="refreshSelectedTask" />
-        <ManualEventForm v-if="!selectedTask.archivedAt && !isContactTask" :task-id="selectedTask.id" @created="refreshSelectedTask" />
+        <ManualEventForm v-if="!selectedTask.archivedAt && (!isContactTask || isUpload)" :task-id="selectedTask.id"
+          :contact="isContactTask" :position-ms="manualPosition" @created="manualCreated" />
       </template>
       <el-empty v-else description="请选择或上传一个分析任务" />
     </section>
@@ -128,11 +146,12 @@
 </template>
 
 <script setup>
-import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api, fileUrl } from '../api/client'
 import EventDetail from '../components/EventDetail.vue'
 import ManualEventForm from '../components/ManualEventForm.vue'
+import { reviewQueue, continuousWindow } from '../reviewQueue'
 
 const tasks = ref([])
 const selectedTask = ref(null)
@@ -145,24 +164,29 @@ const includeArchived = ref(false)
 const eventSelection = ref('current')
 const bundleFiles = ref([])
 const importing = ref(false)
-const showAllCandidates = ref(false)
+const queueMode = ref('A'), selectedKey = ref(null), page = ref(1), pageSize = 36
+const queryStart = ref(), queryEnd = ref(), sourcePlayer = ref(), sourceOpen = ref(false), manualPosition = ref()
 const isPilotTask = computed(() => selectedTask.value?.stage === 'CONTACT_PILOT_IMPORTED')
 const pilotSummary = ref({})
 const currentUser = JSON.parse(localStorage.getItem('user') || 'null')
 const referees = ref([]), reviewerId = ref(null), assigning = ref(false)
 const isContactTask = computed(() => isPilotTask.value || selectedTask.value?.stage === 'REAL_CONTACT_IMPORTED' || selectedTask.value?.analysisMode === 'REAL_CONTACT')
-const displayedEvents = computed(() => {
-  const events = selectedTask.value?.events || []
-  if (!isContactTask.value || showAllCandidates.value) return events
-  const clips = new Map()
-  for (const event of events) {
-    if (!event.clipPath) continue
-    const anchors = JSON.parse(event.contactMetadataJson).clip.anchorEventIds
-    if (!clips.has(event.clipPath) || anchors.includes(event.externalId)) clips.set(event.clipPath, event)
-  }
-  return [...clips.values()].sort((a,b) => a.timestampMs-b.timestampMs)
+const isUpload = computed(() => !isPilotTask.value && selectedTask.value?.analysisMode === 'REAL_CONTACT' && selectedTask.value?.stage !== 'REAL_CONTACT_IMPORTED')
+const events = computed(() => selectedTask.value?.events || [])
+const originalCount = computed(() => events.value.filter(e => !e.externalId.startsWith('MANUAL-')).length)
+const hasV1 = computed(() => events.value.some(e => 'v1Processes' in JSON.parse(e.contactMetadataJson || '{}')))
+const v1Count = computed(() => events.value.reduce((count,e) => count + (JSON.parse(e.contactMetadataJson || '{}').v1Processes?.length || 0), 0))
+const queueRows = computed(() => isContactTask.value && !isPilotTask.value ? reviewQueue(events.value, queueMode.value,
+  [queryStart.value == null ? null : queryStart.value * 1000, queryEnd.value == null ? null : queryEnd.value * 1000])
+  : events.value.map(event => ({ key: `event:${event.id}`, event, processes: [], linked: [event] })))
+const displayedEvents = computed(() => queueRows.value.slice((page.value-1)*pageSize,page.value*pageSize))
+const selectedRow = computed(() => queueRows.value.find(row => row.key === selectedKey.value))
+const continuous = computed(() => continuousWindow(queueRows.value,selectedRow.value))
+const relatedEvents = computed(() => selectedRow.value?.linked || [])
+watch([queueMode,queryStart,queryEnd],() => {
+  page.value = 1
+  if (!selectedRow.value) queueRows.value[0] ? selectRow(queueRows.value[0]) : (selectedEvent.value = null)
 })
-const relatedEvents = computed(() => selectedEvent.value?.clipPath ? (selectedTask.value?.events || []).filter(e => e.clipPath === selectedEvent.value.clipPath) : [])
 let timer = null
 
 const upload = reactive({
@@ -230,7 +254,10 @@ async function loadTasks() {
 }
 
 async function selectTask(id) {
-  if (selectedTask.value?.id !== id) eventSelection.value = 'current'
+  if (selectedTask.value?.id !== id) {
+    eventSelection.value = 'current'; queueMode.value = 'A'; selectedKey.value = null
+    queryStart.value = queryEnd.value = undefined; sourceOpen.value = false; manualPosition.value = undefined; page.value = 1
+  }
   const archived = tasks.value.find(task => task.id === id && task.archivedAt)
   if (archived) { selectedTask.value = { ...archived, events: [] }; selectedEvent.value = null; return }
   const selectedEventId = selectedEvent.value?.id
@@ -241,9 +268,23 @@ async function selectTask(id) {
     reviewerId.value = data.assignedToUserId ?? null
     if (currentUser?.role === 'ADMIN') referees.value = (await api.get('/users')).data.filter(u => u.enabled && u.role === 'REFEREE')
   }
-  const next = data.events?.find((event) => event.id === selectedEventId) || displayedEvents.value[0] || null
-  if (next) await selectEvent(next)
+  const row = selectedRow.value || queueRows.value[0]
+  if (row) {
+    selectedKey.value = row.key
+    await selectEvent(row.linked.find(e => e.id === selectedEventId) || row.event)
+  }
   else selectedEvent.value = null
+}
+
+async function selectRow(row) { selectedKey.value = row.key; await selectEvent(row.event) }
+function seekSource() { if (sourcePlayer.value) sourcePlayer.value.currentTime = queryStart.value || 0 }
+async function locateSource() { sourceOpen.value = true; await nextTick(); seekSource() }
+function captureManual() { if (sourcePlayer.value?.readyState) manualPosition.value = Math.round(sourcePlayer.value.currentTime * 1000) }
+async function manualCreated(event) {
+  queueMode.value = 'A'; queryStart.value = queryEnd.value = undefined
+  await refreshSelectedTask()
+  const row = queueRows.value.find(r => r.event.id === event.id)
+  if (row) await selectRow(row)
 }
 
 async function refreshSelectedTask() {

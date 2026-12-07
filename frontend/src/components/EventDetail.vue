@@ -4,19 +4,28 @@
       <div class="panel-title">事件详情</div>
       <template v-if="isContact">
         <video v-if="reviewVideoUrl" ref="player" :key="reviewVideoUrl" class="review-video" controls preload="metadata"
-          :src="reviewVideoUrl" @error="mediaError = true" />
+          :src="reviewVideoUrl" @loadedmetadata="initialSeek" @timeupdate="limitPlayback" @error="mediaError = true" />
         <el-alert v-else title="本轮未提取此候选片段，原始候选及证据记录仍保留。" type="info" :closable="false" />
         <p v-if="useSourceVideo" class="muted">正在查看上传原视频。</p>
         <el-alert v-if="mediaError" title="视频资源无法播放，请核查文件和浏览器支持的格式。" type="error" :closable="false" />
         <div class="frame-toolbar">
           <el-button v-if="!useSourceVideo" :disabled="!event.clipPath || mediaError" @click="seek(0)">片段起点</el-button>
+          <el-button v-if="playback?.window" :disabled="mediaError" @click="playWindow(playback.window)">播放候选窗口</el-button>
+          <el-button v-if="continuous && (continuous.endPts > playback.window.endPts || continuous.startPts < playback.window.startPts)"
+            :disabled="mediaError" @click="playWindow(continuous)">连续回看重叠窗口</el-button>
           <el-button v-if="!isPilot" :disabled="!reviewVideoUrl || mediaError" @click="seek(peakSeconds)">定位证据峰值</el-button>
           <el-button :disabled="!reviewVideoUrl || mediaError" @click="slowPlay">0.5倍播放</el-button>
         </div>
         <p class="muted">{{ isPilot ? '试标结论以人工标注为准。预览帧及选材原因不代表接触或犯规。' : '复核优先级不是犯规概率；证据峰值不是首次可见接触时间。' }}</p>
-        <p class="muted">{{ event.externalId }} · 源PTS {{ isPilot ? `${formatTime(contact.clip.firstSourceTimeMs)}—${formatTime(contact.clip.lastSourceTimeMs)}` : formatTime(contact.candidate?.peakTimeMs) }}</p>
+        <p class="muted">{{ event.externalId }} · {{ isPilot ? `${formatTime(contact.clip.firstSourceTimeMs)}—${formatTime(contact.clip.lastSourceTimeMs)}` : contact.candidate ? `源 PTS ${contact.candidate.peakSourcePts} · ${formatTime(contact.candidate.peakTimeMs)}` : formatTime(event.timestampMs) }}</p>
         <p class="muted source-reference">{{ contact.source?.relativePath }}<br />{{ contact.source?.matchId || contact.source?.localScopeId }} / {{ contact.source?.partId || '本次上传视频' }}</p>
         <p v-if="contact.source?.identityStatus === 'UNCONFIRMED_UPLOAD'" class="muted">正式比赛身份未确认；时间以本次上传视频为准。</p>
+        <div v-if="playback?.processes?.length" class="muted">
+          <div v-for="process in playback.processes" :key="process.id">
+            V1 过程 {{ process.id }} · 触发源 PTS {{ process.seed.pts }} · 双方 {{ process.seed.pair.map(k => k.split(':T').at(-1)).join(' / ') }}<br />
+            原候选 / Episode {{ process.episodes.map(([id, index]) => `${id} / ${index + 1}`).join('、') }}
+          </div>
+        </div>
         <el-select v-if="relatedEvents.length > 1" :model-value="event.id" @change="selectRelated" aria-label="同片段原始候选">
           <el-option v-for="related in relatedEvents" :key="related.id" :value="related.id" :label="related.externalId" />
         </el-select>
@@ -52,6 +61,9 @@
         <summary>轨迹与证据质量限制</summary>
         <p>图像平面近似；轨迹ID未验证为同一真实人物。以下区间仅表示局部运动样本支持。</p>
         <p v-for="flag in contact.candidate?.qualityFlags || []" :key="flag">{{ qualityLabel(flag) }}</p>
+        <p v-for="(episode,index) in contact.candidate?.pairEpisodes || []" :key="index">
+          Episode {{ index + 1 }} · {{ episode.pairTrackKeys.join(' / ') }} · {{ episode.supportFrames }} 帧
+        </p>
         <p v-for="person in contact.candidate?.trackParticipants || []" :key="person.trackKey">
           {{ person.trackKey }}<br />
           {{ person.localMotionSupportRanges.length ? person.localMotionSupportRanges.map(r => `${formatTime(r.startTimeMs)}—${formatTime(r.endTimeMs)}`).join('；') : '没有可用连续运动区间' }}
@@ -150,7 +162,7 @@
         <el-form-item label="备注">
           <el-input v-model="review.note" type="textarea" :rows="3" />
         </el-form-item>
-        <el-button type="primary" :loading="saving" :disabled="isPilot && (!review.annotationRevisionId || !review.result || !review.reasonCode)" @click="submitReview">保存复核结论</el-button>
+        <el-button type="primary" :loading="saving" :disabled="!review.result || !review.reasonCode || (isPilot && !review.annotationRevisionId)" @click="submitReview">保存复核结论</el-button>
       </el-form>
       <div v-if="event.reviews?.length" class="evidence-section">
         <div class="panel-title">已保存的复核记录</div>
@@ -172,7 +184,7 @@ import ContactAnnotationForm from './ContactAnnotationForm.vue'
 
 const props = defineProps({
   event: { type: Object, required: true }, relatedEvents: { type: Array, default: () => [] },
-  sourceVideoId: Number
+  sourceVideoId: Number, playback: Object, continuous: Object
 })
 const emit = defineEmits(['reviewed', 'select-event'])
 const player = ref(null)
@@ -183,13 +195,20 @@ const contact = computed(() => JSON.parse(props.event.contactMetadataJson || '{}
 const isPilot = computed(() => Boolean(contact.value.pilotSample))
 const useSourceVideo = computed(() => !props.event.clipPath && props.sourceVideoId
   && contact.value.source?.timeline === 'UPLOADED_FILE_PTS'
-  && Number.isFinite(contact.value.candidate?.peakTimeMs))
+  && (contact.value.manual || Number.isFinite(contact.value.candidate?.peakTimeMs)))
 const reviewVideoUrl = computed(() => props.event.clipPath ? fileUrl('event', props.event.id, 'clip')
   : useSourceVideo.value ? fileUrl('video', props.sourceVideoId) : null)
 // Round up the source PTS so browser seek quantization does not show the preceding frame.
-const peakSeconds = computed(() => (useSourceVideo.value
-  ? Math.ceil(contact.value.candidate.peakTimeMs)
-  : contact.value.clipPeakTimeMs) / 1000)
+const mediaOrigin = computed(() => contact.value.source?.mediaOriginMs || 0)
+const peakSeconds = computed(() => {
+  if (!useSourceVideo.value) return contact.value.clipPeakTimeMs / 1000
+  const process = props.playback?.processes?.[0]
+  if (process) {
+    const [n,d] = props.playback.window.timeBase.split('/').map(Number)
+    return (Math.ceil(process.seed.pts*n/d*1000)-mediaOrigin.value)/1000
+  }
+  return (Math.ceil(contact.value.candidate?.peakTimeMs ?? props.event.timestampMs)-mediaOrigin.value)/1000
+})
 const annotationRevisions = ref([])
 const currentUser = JSON.parse(localStorage.getItem('user') || 'null')
 const submittedAnnotations = computed(() => annotationRevisions.value.filter(r => r.recordType === 'HUMAN' && r.status === 'SUBMITTED'))
@@ -242,7 +261,7 @@ watch(
   () => props.event,
   () => {
     const latest = isPilot.value ? props.event.reviews?.find(r => r.reviewerId === currentUser?.id) : props.event.reviews?.[0]
-    review.result = latest?.result || (isPilot.value ? null : isContact.value ? 'INSUFFICIENT_VIEW' : 'UNCERTAIN')
+    review.result = latest?.result || (isContact.value ? null : 'UNCERTAIN')
     review.reasonCode = latest?.reasonCode || (isPilot.value ? '' : 'INSUFFICIENT_EVIDENCE')
     review.note = latest?.note || ''
     review.annotationRevisionId = latest?.annotationRevisionId || null
@@ -250,6 +269,7 @@ watch(
 )
 watch(() => props.event.id, () => { annotationRevisions.value = [] })
 watch(reviewVideoUrl, () => { mediaError.value = false })
+watch(() => props.playback?.key, initialSeek)
 
 async function submitReview() {
   saving.value = true
@@ -262,7 +282,24 @@ async function submitReview() {
   } finally { saving.value = false }
 }
 
-function seek(seconds) { if (player.value) { player.value.pause(); player.value.currentTime = seconds } }
+let playbackEnd = null
+function seek(seconds) {
+  if (player.value?.readyState && Number.isFinite(seconds)) { playbackEnd = null; player.value.pause(); player.value.currentTime = Math.max(0,seconds) }
+}
+function initialSeek() {
+  if (useSourceVideo.value) seek(props.playback?.window ? (props.playback.window.startMs-mediaOrigin.value)/1000 : peakSeconds.value)
+}
+function playWindow(window) {
+  if (!player.value?.readyState) return
+  player.value.currentTime = Math.max(0,(window.startMs-mediaOrigin.value)/1000)
+  playbackEnd = (window.endMs-mediaOrigin.value)/1000
+  player.value.play().catch(() => { mediaError.value = true })
+}
+function limitPlayback() {
+  if (player.value && playbackEnd != null && player.value.currentTime >= playbackEnd) {
+    player.value.pause(); playbackEnd = null
+  }
+}
 function readPlaybackTime() { return player.value && player.value.readyState >= 2 && !player.value.seeking && !mediaError.value ? player.value.currentTime * 1000 : null }
 function slowPlay() { if (player.value) { player.value.playbackRate = 0.5; player.value.play().catch(() => { mediaError.value = true }) } }
 function selectRelated(id) { emit('select-event', props.relatedEvents.find(e => e.id === id)) }
