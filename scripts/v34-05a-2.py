@@ -44,7 +44,7 @@ def source_rows(path):
         yield event["eventId"], dict(event=event,window=bounds)
 
 
-def replay(path, originals, cfg, rules, region, observe_support=None):
+def replay(path, originals, cfg, rules, region, observe_support=None, retain_frame=None):
     wanted=defaultdict(lambda:defaultdict(list))
     maxima={}
     for key,content in originals.items():
@@ -59,9 +59,10 @@ def replay(path, originals, cfg, rules, region, observe_support=None):
     enabled=cfg["methods"]["combined"]
     for frame in s.pipeline.rows(path):
         i,pts=frame["frameIndex"],frame["sourcePts"]
-        in_scope=bool(region and region["startPts"]<=pts<region["endPts"])
+        current=region(pts) if callable(region) else region
+        in_scope=bool(current and current["startPts"]<=pts<current["endPts"])
         if in_scope:
-            frames.append(frame)
+            (retain_frame or frames.append)(frame)
         pairs=wanted.pop(i,{})
         w,ht=frame["width"],frame["height"]
         tracked={t["trackKey"]:t for t in frame["tracks"]} if pairs else {}
@@ -72,7 +73,7 @@ def replay(path, originals, cfg, rules, region, observe_support=None):
             value,_=h.features._score(row,cfg,enabled)
             assert value+1e-12>=cfg["scoring"]["minimum_score"]
             points=[(x/w,y/ht) for x,y in row["points"]]
-            kind=region_at(region,pts,points)
+            kind=region_at(current,pts,points)
             if observe_support is not None:
                 observe_support(pairs[pair], in_scope, kind)
             good=not BAD.intersection(row["qualityFlags"]) and all(
@@ -138,17 +139,21 @@ def relation(obs, old, new):
 def end_check(obs,last,media_end):
     cfg=obs.config
     onset=None
-    for i in range(last["i"]+1,max(obs.frames)+1):
+    last_index=obs.last_index if hasattr(obs,"last_index") else max(obs.frames)
+    for i in range(last["i"]+1,last_index+1):
         if obs.frames[i]["sourcePts"]>=media_end:
             return "UNKNOWN_W0_END", None
         distance=distance_step(obs,i,last["pair"])
         if distance is None:
             return "UNKNOWN_OBSERVATION", None
         now=obs.frames[i]
+        previous=onset
         onset,done=pilot.sustained_separation(onset,now["timeMs"],distance,cfg["scoring"]["near_distance"],
                                              cfg["motion"]["window_ms"])
+        if onset is not None and previous is None:
+            onset_pts=now["sourcePts"]
         if done:
-            return "SUSTAINED_SEPARATION", next(f["sourcePts"] for f in obs.frames.values() if f["timeMs"]==onset)
+            return "SUSTAINED_SEPARATION", onset_pts
     return "UNKNOWN_SCOPE_END", None
 
 

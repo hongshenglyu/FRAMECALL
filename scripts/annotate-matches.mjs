@@ -8,9 +8,10 @@ import { reviewRows, validateAppend } from "./match-annotation/records.mjs";
 const [profile = "owner", role = "INITIAL"] = process.argv.slice(2);
 const cacheReview = role === "CACHE_REVIEW";
 const valueReview = role === "VALUE_REVIEW";
+const roiReview = role === "ROI_REVIEW";
 const cacheDirectory = "storage/experiments/v34-03b";
-if (!/^[\w-]+$/.test(profile) || !["INITIAL", "REFEREE", "FUNCTION_TEST", "CACHE_REVIEW", "VALUE_REVIEW"].includes(role)) {
-  throw Error("用法：node scripts/annotate-matches.mjs 标注人代号 INITIAL|REFEREE|FUNCTION_TEST|CACHE_REVIEW|VALUE_REVIEW");
+if (!/^[\w-]+$/.test(profile) || !["INITIAL", "REFEREE", "FUNCTION_TEST", "CACHE_REVIEW", "VALUE_REVIEW","ROI_REVIEW"].includes(role)) {
+  throw Error("用法：node scripts/annotate-matches.mjs 标注人代号 INITIAL|REFEREE|FUNCTION_TEST|CACHE_REVIEW|VALUE_REVIEW|ROI_REVIEW");
 }
 const port = Number(process.env.FRAMECALL_ANNOTATION_PORT || 8765);
 const origin = `http://127.0.0.1:${port}`;
@@ -19,7 +20,7 @@ const roots = { E2026: process.env.FRAMECALL_E2026_ROOT || "F:/2026年吉林外�
 const { matches } = JSON.parse(readFileSync("docs/data/full-match-annotation.json", "utf8"));
 const directory = join("storage", "annotations", "full-match", role);
 const indexDirectory = join("storage", "annotations", "full-match", "frame-index");
-if (!cacheReview && !valueReview) {
+if (!cacheReview && !valueReview && !roiReview) {
   mkdirSync(directory, { recursive: true });
   mkdirSync(indexDirectory, { recursive: true });
 }
@@ -101,6 +102,22 @@ createServer(async (request, response) => {
   };
   try {
     const [resource, id] = new URL(request.url, origin).pathname.split("/").slice(1);
+    if (roiReview) {
+      if (!["GET","HEAD"].includes(request.method)) return json({error:"区域参考只读"},405);
+      const dir="storage/experiments/v34-06b-3a";
+      const config=JSON.parse(readFileSync(join(dir,"roi-config.json"),"utf8"));
+      const part=parts.get(config.identity.partId);
+      if (resource==="media" && id===part.partId) return video(request,response,part);
+      if (resource==="roi-info") return json({...config,frames:await frameMap(part)});
+      const files={"":"roi-timeline.html","roi-timeline.mjs":"roi-timeline.mjs"};
+      if (resource==="roi-reference.jpg") {
+        response.writeHead(200,{"Content-Type":"image/jpeg"});
+        return response.end(readFileSync("storage/experiments/v34-06b-3/roi-reference/74AA-full-unboxed-roi-references.jpg"));
+      }
+      if (!Object.hasOwn(files,resource)) return json({error:"页面不存在"},404);
+      response.writeHead(200,{"Content-Type":resource?"text/javascript; charset=utf-8":"text/html; charset=utf-8"});
+      return response.end(readFileSync(join("scripts/match-annotation",files[resource])));
+    }
     if (valueReview) {
       if (!["GET", "HEAD"].includes(request.method)) return json({error:"复核资料只读"},405);
       const source = cacheWindows.find(r => r.partId === id);
