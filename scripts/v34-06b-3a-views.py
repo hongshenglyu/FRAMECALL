@@ -2,6 +2,7 @@
 import importlib
 from pathlib import Path
 import hashlib
+import json
 
 import av
 import cv2
@@ -16,6 +17,7 @@ BRIDGES = (26100510, 177702423)
 LINKS = ((0,4),(4,2),(1,5),(5,2),(3,0))
 CENTER = np.array([419.5,235.5])
 SIZE = (840,472)
+GAP_SECTIONS = (450, 770)  # Interior columns on the left and middle templates in the 74AA panorama.
 
 
 def source_images(part, positions):
@@ -82,6 +84,46 @@ def directions(points, rotation, focal):
     return np.column_stack((np.arctan2(x,z),np.arctan2(y,np.hypot(x,z))))
 
 
+def connect_gap(mask):
+    left, right = GAP_SECTIONS
+    (left_top, left_bottom), (right_top, right_bottom) = [
+        np.flatnonzero(mask[:, x])[[0, -1]] for x in (left, right)]
+    bridge = np.array([[left, left_top], [right, right_top],
+                       [right, right_bottom], [left, left_bottom]], np.int32)
+    continuous = mask.copy()
+    cv2.fillConvexPoly(continuous, bridge, 255)
+    if cv2.connectedComponents(continuous)[0] != 2:
+        raise ValueError("The 74AA gap must join the two regions")
+    return continuous, bridge
+
+
+def overlay(canvas, mask, outlines):
+    result = canvas.copy()
+    active = mask > 0
+    result[active] = (canvas[active]*.65 + np.array([235, 240, 52])*.35).astype(np.uint8)
+    contours = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0]
+    cv2.drawContours(result, contours, -1, (240, 255, 95), 3)
+    for i, line in enumerate(outlines, 1):
+        point = tuple(line.mean(axis=0).astype(int))
+        cv2.putText(result, str(i), point, cv2.FONT_HERSHEY_SIMPLEX, .85, (20, 20, 20), 5)
+        cv2.putText(result, str(i), point, cv2.FONT_HERSHEY_SIMPLEX, .85, (255, 255, 255), 2)
+    return result
+
+
+def top_view():
+    # Schematic only. This diagram has no mapping to source or surveyed field coordinates.
+    image = np.full((366, 840, 3), (29, 34, 27), np.uint8)
+    cv2.rectangle(image, (40, 26), (800, 310), (67, 104, 48), -1)
+    cv2.rectangle(image, (62, 223), (778, 310), (158, 161, 54), -1)
+    white = (232, 244, 236)
+    cv2.rectangle(image, (40, 26), (800, 310), white, 2)
+    cv2.line(image, (420, 26), (420, 310), white, 2)
+    cv2.circle(image, (420, 168), 39, white, 2)
+    cv2.rectangle(image, (62, 223), (778, 310), (240, 255, 95), 3)
+    cv2.fillConvexPoly(image, np.array([[420, 327], [406, 349], [434, 349]], np.int32), white)
+    return image
+
+
 def render(images, templates, rs, fs):
     w,h=SIZE
     # Sample the projected edges so the union follows the curved edges of the unfolding.
@@ -118,21 +160,18 @@ def render(images, templates, rs, fs):
         line=np.round((project(np.array(t["near"])*[w-1,h-1],i)-lo)*scale).astype(np.int32)
         lines.append(line)
         cv2.fillPoly(union,[line],255)
-    active=union>0
-    canvas[active]=(canvas[active]*.65+np.array([235,240,52])*.35).astype(np.uint8)
-    cv2.drawContours(canvas,cv2.findContours(union,cv2.RETR_EXTERNAL,cv2.CHAIN_APPROX_SIMPLE)[0],-1,(240,255,95),3)
-    for i,line in enumerate(lines,1):
-        point=tuple(line.mean(axis=0).astype(int))
-        cv2.putText(canvas,str(i),point,cv2.FONT_HERSHEY_SIMPLEX,0.85,(20,20,20),5)
-        cv2.putText(canvas,str(i),point,cv2.FONT_HERSHEY_SIMPLEX,0.85,(255,255,255),2)
-    for name,data in (("74AA-roi-panorama.jpg",canvas),("74AA-roi-union.png",union)):
+    continuous, bridge = connect_gap(union)
+    for name,data in (("74AA-roi-panorama.jpg",overlay(canvas,union,lines)),("74AA-roi-union.png",union),
+                      ("74AA-roi-continuous.jpg",overlay(canvas,continuous,lines)),
+                      ("74AA-roi-continuous.png",continuous),("74AA-roi-top-view.png",top_view())):
         ok,encoded=cv2.imencode(Path(name).suffix,data)
         if not ok:
             raise ValueError(f"Cannot encode {name}")
         (out/name).write_bytes(encoded.tobytes())
     return dict(size=[int(width),int(height)],originRadians=lo.tolist(),pixelsPerRadian=scale,
                 mask="74AA-roi-union.png",outlines=[p.tolist() for p in lines],
-                components=cv2.connectedComponents(union)[0]-1)
+                components=cv2.connectedComponents(union)[0]-1,
+                continuousMask="74AA-roi-continuous.png",gapFill=bridge.tolist(),continuousComponents=1)
 
 
 def main():
@@ -143,11 +182,12 @@ def main():
     images=list(source_images(owner["identity"]["partId"],positions))
     rotations,focals=calibrate(list(correspondences(images)),len(images))
     geometry=render(images,templates,rotations,focals)
-    base.write(out/"74AA-roi-plane.json",dict(schema="framecall.roi-panorama.v1",
+    record = dict(schema="framecall.roi-panorama.v1",
         identity=owner["identity"],templateSha256=hashlib.sha256(receipt.read_bytes()).hexdigest(),
         referencePts=positions,referenceFocals=focals.tolist(),referenceRotations=rotations.as_matrix().tolist(),
-        **geometry))
-    print(f"Union components: {geometry['components']}")
+        **geometry)
+    (out/"74AA-roi-continuous-plane.json").write_text(json.dumps(record,indent=2,ensure_ascii=False),encoding="utf8")
+    print(f"Original union components: {geometry['components']}, after gap fill: {geometry['continuousComponents']}")
 
 
 if __name__=="__main__":
