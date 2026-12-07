@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from functools import lru_cache
 import json
 from tempfile import TemporaryFile
+from roi_geometry import valid_near
 
 
 class Regions:
@@ -18,9 +19,8 @@ class Regions:
         for r in self.regions:
             lo,hi = r["startPts"],r["endPts"]
             ref,frame = r["nearReference"]
-            x,y,z,w = r["near"]
             if not (r["confirmed"] is True and type(lo) is int and type(hi) is int and
-                    previous <= lo < hi and 0 <= x < z <= 1 and 0 <= y < w <= 1 and
+                    previous <= lo < hi and valid_near(r["near"]) and
                     lo <= ref < hi and ref in index and index[ref]==frame and
                     any(s["sourceStartPts"]<=lo<hi<=s["sourceEndPts"] for s in segments) and
                     (r.get("legacy") or (lo in index or lo in legacy_starts) and

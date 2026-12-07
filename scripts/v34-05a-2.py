@@ -7,6 +7,7 @@ from fractions import Fraction
 from pathlib import Path
 from statistics import mean, median
 import time
+from roi_geometry import contains
 
 pilot = importlib.import_module("v34-03b-2b")
 s, h, base = pilot.s, pilot.h, pilot.base
@@ -23,12 +24,9 @@ def region_at(region, pts, points):
     if not region or not region["startPts"]<=pts<region["endPts"] or any(
             not (0<=x<=1 and 0<=y<=1) for x,y in points):
         return "UNKNOWN"
-    def inside(rect, point):
-        x,y=point
-        return rect[0]<=x<=rect[2] and rect[1]<=y<=rect[3]
-    if region.get("outside") and any(inside(region["outside"],p) for p in points):
+    if region.get("outside") and any(contains(region["outside"],p) for p in points):
         return "UNKNOWN"
-    count=sum(inside(region["near"],p) for p in points)
+    count=sum(contains(region["near"],p) for p in points)
     return ("OTHER_PLAY","BOUNDARY","NEAR_PLAY")[count]
 
 

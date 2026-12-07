@@ -5,11 +5,23 @@ from pathlib import Path
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from roi_intervals import ObservationFile, Regions
+from roi_geometry import valid_near
 
 j=importlib.import_module("v34-05a-2")
 
 
 class TimelineTest(unittest.TestCase):
+    def test_slanted_roi_keeps_only_feet_inside_and_rejects_crossing(self):
+        shape=[[.2,.2],[.7,.3],[.9,.8],[.1,.8]]
+        r=dict(startPts=0,endPts=4,near=shape,nearReference=[0,100],confirmed=True)
+        segments=[{"sourceStartPts":0,"sourceEndPts":4}]
+        q=Regions([r],list(range(4)),100,segments)
+        self.assertEqual(j.region_at(q(1),1,[(.4,.5),(.6,.5)]),"NEAR_PLAY")
+        self.assertEqual(j.region_at(q(1),1,[(.4,.5),(.8,.3)]),"BOUNDARY")
+        self.assertEqual(j.region_at(q(1),1,[(.2,.2),(.6,.5)]),"NEAR_PLAY")
+        self.assertFalse(valid_near([shape[0],shape[2],shape[1],shape[3]]))
+        self.assertTrue(valid_near([[.1,.1],[.8,.1],[.3,.3],[.1,.8]]))
+
     def test_confirmed_regions_switch_without_bridging_unknown(self):
         def make(lo,hi):
             return dict(startPts=lo,endPts=hi,near=[0,0,1,1],nearReference=[lo,100+lo],confirmed=True)
