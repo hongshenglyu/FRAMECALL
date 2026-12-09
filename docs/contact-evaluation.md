@@ -18,11 +18,27 @@ CLI 读取一个 JSON，向 stdout 输出 JSON，输入非法时退出码为 1�
 
 ## 统计口径
 
-先排除无效和未标注区域内的预测。对同场、同一连续轴、容差内的可见接触与有效候选，正式包须提供人工核对的双方参与者及争抢过程关系。在每场的 `participantReview` 填真实复核记录引用 `recordRef`，并在 `pairs` 为每条时间合格边填写 `{truthId, predictionId, decision}`。双方和过程均一致用 `SAME_PAIR_AND_CONTEST`，已确认不同用 `DIFFERENT`，无法辨认用 `UNRESOLVED`。时间邻近、同一区域和共享一个跟踪 ID 均不足以自动填表。没有时间合格边时可交空数组。存在未核或存疑的合格边时，入口返回待复核错误并停止正式计分，保留原事件与分母。仅合成夹具允许省略该表来单测时间逻辑。
+先排除无效和未标注区域内的预测。同场、同一连续轴内，时间合格边只依据候选原始峰值与人工首次可见接触时刻的绝对差。拟议上限为 2000 毫秒，包含边界，待导师批准。四组主对照保留原预测 ID 与峰值。V1 每个实际过程使用按源分段限定的过程 ID、原始种子触发峰和实际窗口。播放入口与连续回看组只用于应用层统计。
+
+每场在 `participantReview` 填真实复核记录引用 `recordRef`，并在 `pairs` 为每条时间合格边填写 `{truthId, predictionId, decision}`。人工确认双方及同次争抢一致填 `SAME_PAIR_AND_CONTEST`。确认不同填 `DIFFERENT`。实际核查后因遮挡或身份不清仍难确认填 `MATCH_UNCERTAIN`。空缺和历史 `UNRESOLVED` 停止正式计分。旧口径见 [联合审查前的协议](https://github.com/hongshenglyu/FRAMECALL/blob/8a6d5293f5897c94d1b3d5da559636e834eae6b3/docs/contact-evaluation.md)。仅合成夹具允许省略人工表来单测时间逻辑。无时间合格边时可交空数组。
 
 评价器在合格边上先最大化一对一配对数，再最小化首次接触与峰值的总绝对时差。残量图允许重新分配已选边，支持同时争抢的交叉匹配；相同输入的结果确定。逐场结果保留人工记录引用。
 
 未匹配的有效接触计 FN。未匹配预测若落在已裁定的画面不足或范围外区间，单列其原因，其余计 FP（包括无接触争抢）。输出逐场及微平均的 TP、FP、FN、Precision、Recall、F1，零分母为 JSON null。逐记录保留源点、比赛时间、配对和误差。
+
+保守主结果 `micro` 只接纳确认一致的边。`optimisticMicro` 让确认一致和已核存疑的边共同重新参与同一算法，两组共用真值、候选及有效覆盖。存疑边数及涉及的真值和预测数见 `uncertain`。困难负样本单列实际裁定为 `NO_VISIBLE_CONTACT` 的 `CONTEST` 总数、时间区间被未匹配正式 FP 峰值落入的争抢数，以及去重峰值数。这些预测已包含在主 FP 中。
+
+## 按人工事件准备主体核对
+
+每个方法使用同一批已裁定真值和有效区间，顶层填 `method`。四组主对照可在各场的 `evidenceFiles` 填既有评分 JSONL 路径，用原峰值与支持证据对齐候选。V1 可调用 `convertV1ContactProcess` 输出单个真实过程的预测及窗口。原片定位需保留 `segments[].mediaStartPts`，可从现有帧索引的 `rawFirst` 读取。
+
+```powershell
+node scripts/prepare-contact-review.mjs A.json baseline.json without-closing.json without-change.json V1.json > review-material.json
+node scripts/apply-contact-review.mjs A.json contact-review-progress.json > A-reviewed.json
+node scripts/evaluate-contact.mjs A-reviewed.json
+```
+
+打开 [本机核对页](../scripts/match-annotation/contact-review.html)，载入材料、选择人工事件与方法，载入对应原片并定位原始峰值。可叠加真实缓存中的位置与 Track ID。记录真实参与者、观察到的轨迹有效区间和前后换号。证据充足时可另存 `NO_VALID_TRACK` 及理由，该记录保留供复核。相同证据经过人工确认才可将同一判断逐项用于其他方法。导出复核进度可重新载入，正式制包存档原始进度及证据。
 
 ## 复核覆盖与观看时长
 

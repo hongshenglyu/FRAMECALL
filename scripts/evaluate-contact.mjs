@@ -13,7 +13,18 @@ const inside = (ranges, t) => ranges.some(([start, end]) => start <= t && t < en
 
 // Each augmentation adds one match. Reverse edges can undo an earlier choice,
 // including when two concurrent contests require crossing assignments.
-function matchEvents(truth, predictions, toleranceMs, review) {
+function* eligiblePairs(truth, predictions, toleranceMs) {
+  const limit = toleranceMs + 1e-7;
+  let first = 0;
+  for (const [i, t] of truth.entries()) {
+    while (first < predictions.length && predictions[first].timeMs < t.timeMs - limit) first++;
+    for (let j = first; j < predictions.length && predictions[j].timeMs <= t.timeMs + limit; j++) {
+      yield [i, j];
+    }
+  }
+}
+
+function matchEvents(truth, predictions, edges) {
   const source = truth.length + predictions.length, sink = source + 1;
   const graph = Array.from({ length: sink + 1 }, () => []);
   function edge(from, to, cost) {
@@ -23,20 +34,10 @@ function matchEvents(truth, predictions, toleranceMs, review) {
     return forward;
   }
   const pairs = [];
-  let first = 0;
-  for (const [i,t] of truth.entries()) {
-    edge(source,i,0);
-    while (first < predictions.length && predictions[first].timeMs < t.timeMs-toleranceMs) first++;
-    for (let j = first; j < predictions.length; j++) {
-      const p = predictions[j];
-      if (p.timeMs > t.timeMs+toleranceMs) break;
-      if (review) {
-        const decision = review.get(t.id)?.get(p.id);
-        check(decision && decision !== "UNRESOLVED", `Participant review pending: ${t.id} / ${p.id}`);
-        if (decision === "DIFFERENT") continue;
-      }
-      pairs.push([t,p,edge(i,truth.length+j,Math.abs(t.timeMs-p.timeMs))]);
-    }
+  for (const i of truth.keys()) edge(source,i,0);
+  for (const [i, j] of edges) {
+    const t = truth[i], p = predictions[j];
+    pairs.push([t,p,edge(i,truth.length+j,Math.abs(t.timeMs-p.timeMs))]);
   }
   for (let j = 0; j < predictions.length; j++) edge(truth.length+j,sink,0);
   for (;;) {
@@ -76,7 +77,7 @@ function unique(rows, key, name) {
   return values;
 }
 
-function evaluateMatch(match, toleranceMs, formal) {
+function evaluateMatch(match, toleranceMs, formal, collect = false) {
   const { matchId } = match;
   check(["DEVELOPMENT", "VALIDATION", "TEST"].includes(match.split), `Invalid split for ${matchId}`);
   check(!formal || text(match.coverageReviewRef) && text(match.predictionRunRef),
@@ -142,6 +143,8 @@ function evaluateMatch(match, toleranceMs, formal) {
   }
 
   const truthDetails = [];
+  const negativeContests = new Set(), hitNegativeContests = new Set();
+  let predictionsOnNegativeContests = 0;
   for (const event of unique(match.truth, e => e.id, "truth ID").values()) {
     const { visibility, sceneType, decision } = event;
     check(["VISIBLE_CONTACT", "NO_VISIBLE_CONTACT", "INSUFFICIENT_VIEW", "OUT_OF_SCOPE"].includes(visibility),
@@ -168,6 +171,10 @@ function evaluateMatch(match, toleranceMs, formal) {
     } else {
       check(event.firstContact == null, `Unexpected first contact: ${event.id}`);
       if (visibility !== "NO_VISIBLE_CONTACT") group.ignored.push(detail);
+      else if (sceneType === "CONTEST") {
+        (group.negatives ??= []).push(detail);
+        negativeContests.add(event.id);
+      }
     }
   }
 
@@ -187,6 +194,17 @@ function evaluateMatch(match, toleranceMs, formal) {
     else if (!inside(group.covered, timeMs)) detail.outcome = "UNANNOTATED";
     else group.candidates.push({ id: prediction.id, timeMs, detail });
   }
+  for (const group of groups.values()) {
+    group.truth.sort(order);
+    group.candidates.sort(order);
+    group.edges = [...eligiblePairs(group.truth, group.candidates, toleranceMs)];
+  }
+  if (collect) {
+    return [...groups.values()].flatMap(group => group.edges.map(([i, j]) => ({
+      truthId: group.truth[i].id, predictionId: group.candidates[j].id,
+      errorMs: Math.abs(group.truth[i].timeMs - group.candidates[j].timeMs)
+    })));
+  }
   const record = match.participantReview;
   check(!formal || record, `Missing participant review: ${matchId}`);
   let review = null;
@@ -197,25 +215,55 @@ function evaluateMatch(match, toleranceMs, formal) {
     const predictionIds = new Set(predictionDetails.map(p => p.id));
     for (const { truthId, predictionId, decision } of record.pairs) {
       check(positiveIds.has(truthId) && predictionIds.has(predictionId)
-        && ["SAME_PAIR_AND_CONTEST","DIFFERENT","UNRESOLVED"].includes(decision), "Invalid participant decision");
+        && ["SAME_PAIR_AND_CONTEST","DIFFERENT","MATCH_UNCERTAIN","UNRESOLVED"].includes(decision), "Invalid participant decision");
       if (!review.has(truthId)) review.set(truthId,new Map());
       check(!review.get(truthId).has(predictionId), "Duplicate participant decision");
       review.get(truthId).set(predictionId,decision);
     }
   }
+  const uncertainTruth = new Set(), uncertainPredictions = new Set();
+  let uncertainEdges = 0, optimisticTp = 0, optimisticFp = 0;
   for (const group of groups.values()) {
-    group.truth.sort(order);
-    group.candidates.sort(order);
-    for (const [truth, candidate] of matchEvents(group.truth, group.candidates, toleranceMs, review)) {
+    const confirmed = [], uncertain = [];
+    for (const [i, j] of group.edges) {
+      const truth = group.truth[i], candidate = group.candidates[j];
+      const decision = review ? review.get(truth.id)?.get(candidate.id) : "SAME_PAIR_AND_CONTEST";
+      check(decision && decision !== "UNRESOLVED", `Participant review pending: ${truth.id} / ${candidate.id}`);
+      if (decision === "SAME_PAIR_AND_CONTEST") confirmed.push([i, j]);
+      if (decision === "MATCH_UNCERTAIN") {
+        uncertain.push([i, j]);
+        uncertainTruth.add(truth.id);
+        uncertainPredictions.add(candidate.id);
+      }
+    }
+    uncertainEdges += uncertain.length;
+    const primary = matchEvents(group.truth, group.candidates, confirmed);
+    const optimistic = uncertain.length
+      ? matchEvents(group.truth, group.candidates, [...confirmed, ...uncertain]) : primary;
+    optimisticTp += optimistic.length;
+    const ignoredAt = timeMs => group.ignored.find(event => event.startMs <= timeMs && timeMs < event.endMs)?.visibility;
+    const optimisticMatched = new Set(optimistic.map(([, candidate]) => candidate.id));
+    optimisticFp += group.candidates.filter(p => !optimisticMatched.has(p.id) && !ignoredAt(p.timeMs)).length;
+    for (const [truth, candidate] of primary) {
       const errorMs = Math.abs(truth.timeMs - candidate.timeMs);
       Object.assign(truth.detail, { outcome: "TP", candidateId: candidate.id, errorMs });
       Object.assign(candidate.detail, { outcome: "TP", truthId: truth.id, errorMs });
     }
     for (const { detail, timeMs } of group.candidates) {
-      detail.outcome ??= group.ignored.find(event => event.startMs <= timeMs && timeMs < event.endMs)?.visibility ?? "FP";
+      detail.outcome ??= ignoredAt(timeMs) ?? "FP";
+      if (detail.outcome === "FP") {
+        const negatives = (group.negatives ?? []).filter(event => event.startMs <= timeMs && timeMs < event.endMs);
+        if (negatives.length) predictionsOnNegativeContests++;
+        negatives.forEach(event => hitNegativeContests.add(event.id));
+      }
     }
   }
+  const positives = truthDetails.filter(t => t.visibility === "VISIBLE_CONTACT").length;
   return { matchId, split: match.split, participantReviewRef: record?.recordRef ?? null, metrics: metrics(truthDetails, predictionDetails),
+    uncertain: { edges: uncertainEdges, truth: uncertainTruth.size, predictions: uncertainPredictions.size },
+    difficultNegatives: { contests: negativeContests.size, contestsWithFp: hitNegativeContests.size,
+      fpPeaks: predictionsOnNegativeContests },
+    optimistic: rates(optimisticTp, optimisticFp, positives - optimisticTp),
     truth: truthDetails, predictions: predictionDetails, clips: [...clips.values()],
     reviewMedia: match.clips === undefined ? null : reviewMedia(groups, clips, truthDetails, predictionDetails) };
 }
@@ -298,7 +346,18 @@ export function evaluateContact(input) {
     mediaKeys.map(key => [key, matches.reduce((sum,m) => sum + m.reviewMedia[key],0)]))) : null;
   return { kind: input.kind, protocol: { ...input.protocol, toleranceMs },
     micro: metrics(matches.flatMap(m => m.truth), matches.flatMap(m => m.predictions)),
+    optimisticMicro: rates(...["tp", "fp", "fn"].map(key => matches.reduce((sum, m) => sum + m.optimistic[key], 0))),
+    uncertain: Object.fromEntries(["edges", "truth", "predictions"].map(key =>
+      [key, matches.reduce((sum, m) => sum + m.uncertain[key], 0)])),
+    difficultNegatives: Object.fromEntries(["contests", "contestsWithFp", "fpPeaks"].map(key =>
+      [key, matches.reduce((sum, m) => sum + m.difficultNegatives[key], 0)])),
     matches, reviewMedia: media };
+}
+
+// Preparation validates source and coverage with the same rules used for scoring.
+export function collectContactReviewEdges(match, toleranceMs, formal) {
+  check(Number.isFinite(toleranceMs) && toleranceMs >= 0, "Invalid toleranceMs");
+  return evaluateMatch(match, toleranceMs, formal, true);
 }
 
 // Convert a P3 candidates.json method on original, identified footage.
@@ -313,6 +372,22 @@ export function convertContactCandidates(events, segment) {
       peak: { partId: event.partId, segmentId: segment.segmentId, sourcePts: event.peakSourcePts },
       playableClipId: null };
   });
+}
+
+// V1 process IDs are local to a run segment. Keep that namespace and the seed frame.
+export function convertV1ContactProcess(process, segment, mediaRef) {
+  const [lo, hi] = process.window;
+  const { seed } = process;
+  check(process.id != null && seed.pair?.length === 2 && Number.isSafeInteger(seed.pts)
+    && Number.isSafeInteger(lo) && Number.isSafeInteger(hi) && lo <= seed.pts && seed.pts < hi,
+    "V1 requires its original process, seed trigger and window");
+  const point = sourcePts => ({ partId: segment.partId, segmentId: segment.segmentId, sourcePts });
+  const id = `${segment.segmentId}:V1:${process.id}`, peak = point(seed.pts);
+  return {
+    prediction: { id, eventType: "CONTACT", peak, playableClipId: id,
+      reviewEvidence: { seedPeak: peak, triggerRef: seed.uid, pair: seed.pair, frameIndex: seed.i, support: seed } },
+    window: { id, kind: "SOURCE", mediaRef, start: point(lo), end: point(hi) }
+  };
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {

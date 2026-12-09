@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>CONTACT 争抢主体核对</title>
+<style>
+body { max-width: 920px; margin: 20px auto; font: 16px system-ui; }
+label { display: block; margin: 8px 0; }
+#picture { position: relative; max-width: 800px; }
+video, canvas { display: block; width: 100%; }
+canvas { position: absolute; top: 0; pointer-events: none; }
+textarea { width: 100%; box-sizing: border-box; }
+pre { white-space: pre-wrap; }
+</style>
+<h1>按人工争抢核对候选主体</h1>
+<label>核对材料 JSON <input id="bundle" type="file" accept=".json"></label>
+<label>载入本人工复核进度 <input id="resume" type="file" accept=".json"></label>
+<label>场次与人工事件 <select id="truth"></select></label>
+<label>方法与候选 <select id="edge"></select></label>
+<p id="part"></p>
+<label>选择对应物理部件的原片 <input id="source" type="file" accept="video/*"></label>
+<label>原片首帧 PTS <input id="origin" type="number" step="1"></label>
+<button id="seek">定位候选原始峰值</button>
+<label><input id="overlay" type="checkbox"> 在候选峰值显示缓存中的 Track ID 和位置</label>
+<div id="picture"><video id="video" controls></video><canvas id="drawing"></canvas></div>
+<pre id="proof"></pre>
+<label>裁判标识 <input id="reviewer"></label>
+<label>判断 <select id="decision">
+  <option value="">未核查</option>
+  <option value="SAME_PAIR_AND_CONTEST">双方及同次争抢一致</option>
+  <option value="DIFFERENT">主体或争抢不同</option>
+  <option value="MATCH_UNCERTAIN">已核查但存疑</option>
+</select></label>
+<label>复核依据及轨迹有效范围 <textarea id="notes" rows="3"
+ placeholder="记录真正参与的 Track ID、有效时间与换号前后。没有有效轨迹时记录 NO_VALID_TRACK 和依据。"></textarea></label>
+<button id="save">保存本条判断</button>
+<button id="noTrack">记录此人工事件无有效轨迹</button>
+<button id="export">导出复核进度 JSON</button>
+<p id="status" role="status"></p>
+<script type="module">
+const $ = id => document.getElementById(id);
+const video = $("video"), canvas = $("drawing");
+const decisions = new Map();
+const noTracks = new Map();
+let events = [], edges = [], selected, segment, mediaUrl, mediaPart;
+const key = item => JSON.stringify([item.matchId, item.method, item.truthId, item.predictionId]);
+const options = (id, rows) => $(id).replaceChildren(...rows.map((row, i) => new Option(row, i)));
+const fileJson = async el => JSON.parse(await el.files[0].text());
+const seconds = point => {
+  const [n, d] = segment.timeBase.split("/").map(Number);
+  return (point.sourcePts - Number($("origin").value)) * n / d;
+};
+function paint() {
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  if (!$("overlay").checked || !segment || mediaPart !== selected.peak.partId || !video.paused ||
+      $("origin").value === "" || Math.abs(video.currentTime - seconds(selected.peak)) > 0.04) return;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#00ffdf";
+  ctx.font = "bold 22px sans-serif";
+  selected.proof?.points?.forEach(([x, y], i) => {
+    ctx.fillRect(x - 3, y - 3, 6, 6);
+    ctx.fillText(selected.proof.pair[i].split(":").at(-1), x + 6, y - 5);
+  });
+}
+function showEdge() {
+  const { match } = events[$("truth").value];
+  selected = edges[$("edge").value];
+  segment = match.segments.find(s => s.segmentId === selected?.peak.segmentId);
+  $("part").textContent = segment ? `原片部件 ${segment.partId}` : "";
+  $("origin").value = segment?.mediaStartPts ?? "";
+  $("proof").textContent = selected ? JSON.stringify({
+    人工首次接触: events[$("truth").value].truth.firstContact,
+    原始峰值: selected.peak, 时差毫秒: selected.errorMs, 回看片段: selected.window,
+    触发证据: selected.proof
+  }, null, 2) : "此事件没有时间合格候选";
+  const saved = selected && decisions.get(key(selected));
+  $("decision").value = saved?.decision ?? "";
+  $("notes").value = saved?.notes ?? "";
+  paint();
+}
+function showTruth() {
+  const { match, truth } = events[$("truth").value];
+  edges = match.evidence.filter(row => row.truthId === truth.id).map(row => ({ matchId: match.matchId, ...row }));
+  options("edge", edges.map(row => `${row.method} · ${row.predictionId}`));
+  showEdge();
+}
+$("bundle").onchange = async e => {
+  const bundle = await fileJson(e.target);
+  events = bundle.matches.flatMap(match => match.truth.filter(t => t.visibility === "VISIBLE_CONTACT").map(truth => ({match, truth})));
+  options("truth", events.map(({match,truth}) => `${match.matchId} · ${truth.id}`));
+  if (events.length) showTruth();
+};
+$("resume").onchange = async e => {
+  const data = await fileJson(e.target);
+  $("reviewer").value = data.reviewer;
+  data.rows.forEach(row => decisions.set(key(row), row));
+  for (const row of data.noValidTrack ?? []) noTracks.set(JSON.stringify([row.matchId, row.truthId]), row);
+  if (events.length) showTruth();
+};
+$("source").onchange = ({target}) => {
+  if (!segment || !target.files.length) return;
+  if (mediaUrl) URL.revokeObjectURL(mediaUrl);
+  mediaPart = segment.partId;
+  video.src = mediaUrl = URL.createObjectURL(target.files[0]);
+};
+$("seek").onclick = () => {
+  if (!segment || mediaPart !== segment.partId || $("origin").value === "") {
+    $("status").textContent = "请载入对应原片并填写原片首帧 PTS";
+    return;
+  }
+  video.pause();
+  video.currentTime = seconds(selected.peak);
+};
+$("truth").onchange = showTruth;
+$("edge").onchange = showEdge;
+$("overlay").onchange = video.onseeked = video.onplay = video.onpause = paint;
+$("save").onclick = () => {
+  const reviewer = $("reviewer").value.trim(), decision = $("decision").value, notes = $("notes").value.trim();
+  if (!selected || !reviewer || !decision || !notes) {
+    $("status").textContent = "填写裁判标识、人工判断及依据后保存";
+    return;
+  }
+  const { matchId, method, truthId, predictionId } = selected;
+  decisions.set(key(selected), { matchId, method, truthId, predictionId, reviewer, decision, notes,
+    reviewedAt: new Date().toISOString() });
+  $("status").textContent = `已保存 ${decisions.size} 条，请导出以保留进度`;
+};
+$("noTrack").onclick = () => {
+  const event = events[$("truth").value], notes = $("notes").value.trim(), reviewer = $("reviewer").value.trim();
+  if (!event || !notes || !reviewer) {
+    $("status").textContent = "请选择人工事件并填写裁判标识及无有效轨迹的依据";
+    return;
+  }
+  const matchId = event.match.matchId, truthId = event.truth.id;
+  noTracks.set(JSON.stringify([matchId, truthId]), { matchId, truthId, reviewer, notes, status: "NO_VALID_TRACK" });
+  $("status").textContent = "已记录无有效轨迹，请导出以保留进度";
+};
+$("export").onclick = () => {
+  const content = JSON.stringify({ reviewer: $("reviewer").value.trim(), rows: [...decisions.values()],
+    noValidTrack: [...noTracks.values()] }, null, 2);
+  const url = URL.createObjectURL(new Blob([content], {type: "application/json"}));
+  const link = Object.assign(document.createElement("a"), { href: url, download: "contact-review-progress.json" });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+</script>
+</html>

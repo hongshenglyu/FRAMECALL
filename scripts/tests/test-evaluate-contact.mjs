@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { evaluateContact, convertContactCandidates } from "../evaluate-contact.mjs";
+import { evaluateContact, convertContactCandidates, collectContactReviewEdges } from "../evaluate-contact.mjs";
 
 const fixture = () => JSON.parse(readFileSync(new URL("../../docs/examples/contact-evaluation.synthetic.json", import.meta.url), "utf8"));
 const point = sourcePts => ({ segmentId: "S1", partId: "SYNTH-P1", sourcePts });
@@ -77,7 +77,8 @@ test("negative contests count as FP; insufficient view, scope, invalid video and
     ({ ...truth("T" + i, 3000 + i * 1000), visibility, firstContact: null }));
   match.segments[0].invalidRanges = [[6000, 6500]];
   match.predictions = [3000, 4000, 5000, 6200, 10500].map((time, i) => candidate("P" + i, time));
-  const { micro } = evaluateContact(input);
+  const { micro, difficultNegatives } = evaluateContact(input);
+  assert.deepEqual(difficultNegatives, { contests: 1, contestsWithFp: 1, fpPeaks: 1 });
   assert.deepEqual({ ...micro.predictionOutcomes },
     { FP: 1, INSUFFICIENT_VIEW: 1, OUT_OF_SCOPE: 1, INVALID_VIDEO: 1, UNANNOTATED: 1 });
   assert.deepEqual([micro.precision, micro.recall, micro.f1], [0, null, 0]);
@@ -144,4 +145,25 @@ test("adjudicated inputs cannot fall back to timing alone", () => {
   m.coverageReviewRef = m.predictionRunRef = m.segments[0].predictionRunRef = "synthetic-only";
   m.truth[0].decision = { source:"LICENSED_REFEREE_ADJUDICATION", annotatorId:"A", reviewerId:"B", recordRef:"fixture" };
   assert.throws(() => evaluateContact(input), /Missing participant review/);
+});
+
+test("reviewed uncertainty admits one optimistic match and keeps the same truth denominator", () => {
+  const input = fixture();
+  const [m] = input.matches;
+  m.truth = [truth("A",4000)];
+  m.segments[0].invalidRanges = [[5000,5300]];
+  m.predictions = [candidate("wrong-contest",3900), candidate("uncertain-a",4000),
+    candidate("uncertain-b",4100), candidate("invalid",5100), candidate("boundary",6000), candidate("late",6001)];
+  const { truthId } = collectContactReviewEdges(m, 2000, false)[0];
+  m.participantReview = { recordRef: "fixture", pairs: [
+    { truthId, predictionId: "wrong-contest", decision: "DIFFERENT" },
+    ...["uncertain-a", "uncertain-b", "boundary"].map(predictionId => ({ truthId, predictionId, decision: "MATCH_UNCERTAIN" }))
+  ] };
+  const result = evaluateContact(input);
+  assert.deepEqual([result.micro.tp,result.micro.fp,result.micro.fn], [0,5,1]);
+  assert.deepEqual([result.optimisticMicro.tp,result.optimisticMicro.fp,result.optimisticMicro.fn], [1,4,0]);
+  assert.deepEqual(result.uncertain, { edges: 3, truth: 1, predictions: 3 });
+  assert.equal(result.micro.predictionOutcomes.INVALID_VIDEO, 1);
+  m.participantReview.pairs.pop();
+  assert.throws(() => evaluateContact(input), /review pending: A \/ boundary/);
 });
