@@ -37,11 +37,15 @@ public class InternalCallbackService extends OncePerRequestFilter {
     }
 
     public String issue(Long taskId, String attemptId) {
+        return issue(taskId, attemptId, Duration.ofHours(2));
+    }
+
+    String issue(Long taskId, String attemptId, Duration lifetime) {
         if (taskId == null || taskId <= 0) throw new IllegalArgumentException("Invalid internal task");
         grants.entrySet().removeIf(entry -> !clock.instant().isBefore(entry.getValue().expires()));
         byte[] bytes = new byte[32]; random.nextBytes(bytes);
         String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-        grants.put(taskId, new Grant(token, clock.instant().plus(Duration.ofHours(2)), attemptId));
+        grants.put(taskId, new Grant(token, clock.instant().plus(lifetime), attemptId));
         return token;
     }
 

@@ -252,6 +252,8 @@ public class TaskService {
             transaction.executeWithoutResult(status -> {
                 AnalysisTask task = locked(taskId);
                 TaskAttempt attempt = attempts.findById(attemptId).orElseThrow();
+                // The request may still hold the attempt loaded before the remote call.
+                entityManager.refresh(attempt);
                 if (!current(task, attempt) || task.getStatus() != TaskStatus.CANCEL_REQUESTED) return;
                 attempt.setCancelOutcome(resolved);
                 if (resolved.equals("UNKNOWN")) {

@@ -14,11 +14,14 @@ import java.net.HttpURLConnection;
 import java.net.URI;
 import java.nio.file.*;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
 @Service
 public class AiClient {
+    private static final int DEFAULT_READ_TIMEOUT_MS = 21_600_000;
+    private static final int CONNECT_TIMEOUT_MS = 5_000;
     private final RestTemplate client;
     private final RestTemplate cancellationClient;
     private final String aiServiceUrl;
@@ -26,19 +29,20 @@ public class AiClient {
     private final String callbackBase;
     private final StorageService storage;
     private final InternalCallbackService callbacks;
+    private final Duration callbackLifetime;
 
     public AiClient(@Value("${app.ai-service-url}") String aiServiceUrl,
                     @Value("${app.ai-service-token:}") String serviceToken,
                     @Value("${app.internal-callback-base-url:}") String callbackBase,
                     StorageService storage, InternalCallbackService callbacks) {
-        this(aiServiceUrl, serviceToken, callbackBase, storage, callbacks, 2 * 60 * 60 * 1000);
+        this(aiServiceUrl, serviceToken, callbackBase, storage, callbacks, DEFAULT_READ_TIMEOUT_MS);
     }
 
     public AiClient(@Value("${app.ai-service-url}") String aiServiceUrl,
                     @Value("${app.ai-service-token:}") String serviceToken,
                     @Value("${app.internal-callback-base-url:}") String callbackBase,
                     StorageService storage, InternalCallbackService callbacks,
-                    @Value("${app.analysis.read-timeout-ms:7200000}") int readTimeout) {
+                    int readTimeout) {
         this(aiServiceUrl, serviceToken, callbackBase, storage, callbacks, readTimeout, 5000);
     }
 
@@ -47,15 +51,16 @@ public class AiClient {
                     @Value("${app.ai-service-token:}") String serviceToken,
                     @Value("${app.internal-callback-base-url:}") String callbackBase,
                     StorageService storage, InternalCallbackService callbacks,
-                    @Value("${app.analysis.read-timeout-ms:7200000}") int readTimeout,
+                    @Value("${app.analysis.read-timeout-ms:" + DEFAULT_READ_TIMEOUT_MS + "}") int readTimeout,
                     @Value("${app.analysis.cancel-timeout-ms:5000}") int cancelTimeout) {
-        if (readTimeout < 50 || readTimeout > 7200000) throw new IllegalArgumentException("Invalid AI read timeout");
+        if (readTimeout < 50 || readTimeout > 43_200_000) throw new IllegalArgumentException("Invalid AI read timeout");
         if (cancelTimeout < 50 || cancelTimeout > 30000) throw new IllegalArgumentException("Invalid AI cancel timeout");
         this.aiServiceUrl = aiServiceUrl;
         this.serviceToken = serviceToken;
         this.callbackBase = callbackBase;
         this.storage = storage;
         this.callbacks = callbacks;
+        this.callbackLifetime = Duration.ofMillis((long) readTimeout + CONNECT_TIMEOUT_MS);
         this.client = new RestTemplate(requestFactory(readTimeout));
         this.cancellationClient = new RestTemplate(requestFactory(cancelTimeout));
     }
@@ -72,7 +77,7 @@ public class AiClient {
                 return super.openConnection(url, java.net.Proxy.NO_PROXY);
             }
         };
-        factory.setConnectTimeout(5000);
+        factory.setConnectTimeout(CONNECT_TIMEOUT_MS);
         factory.setReadTimeout(readTimeout);
         return factory;
     }
@@ -93,7 +98,7 @@ public class AiClient {
         if (!video.startsWith(storage.root().resolve("uploads")) || !Files.isRegularFile(video, LinkOption.NOFOLLOW_LINKS)) {
             throw new IllegalArgumentException("Unsafe AI input video");
         }
-        String token = callbacks.issue(task.getId(), task.getCurrentAttemptId());
+        String token = callbacks.issue(task.getId(), task.getCurrentAttemptId(), callbackLifetime);
         try {
             Map<String, Object> payload = Map.of("taskId", task.getId(), "videoPath", video.toString(),
                     "mode", task.getAnalysisMode(), "outputDir", output.toString(), "sensitivity", task.getSensitivity().name(),

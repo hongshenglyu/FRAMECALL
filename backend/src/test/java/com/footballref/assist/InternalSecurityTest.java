@@ -117,12 +117,15 @@ class InternalSecurityTest {
     @Test
     void outboundClientUsesDistinctServiceHeadersAndFixedCallbackThenRevokesGrant() throws Exception {
         String service = UUID.randomUUID() + UUID.randomUUID().toString();
+        MutableClock clock = new MutableClock();
+        InternalCallbackService longRun = new InternalCallbackService(clock);
         AtomicReference<String> delivered = new AtomicReference<>(); AtomicReference<Map> payload = new AtomicReference<>();
         AtomicReference<Boolean> validWhileRunning = new AtomicReference<>();
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/internal/analyze", exchange -> {
             String grant = exchange.getRequestHeaders().getFirst("X-Callback-Token");
-            delivered.set(grant); validWhileRunning.set(callbacks.permits(task.getId(), grant));
+            clock.now = clock.now.plus(Duration.ofHours(3));
+            delivered.set(grant); validWhileRunning.set(longRun.permits(task.getId(), grant));
             assertEquals(service, exchange.getRequestHeaders().getFirst("X-AI-Service-Token"));
             payload.set(json.readValue(exchange.getRequestBody(), Map.class));
             byte[] response = "{\"events\":[],\"status\":\"SUCCEEDED\"}".getBytes(StandardCharsets.UTF_8);
@@ -130,11 +133,11 @@ class InternalSecurityTest {
             exchange.getResponseBody().write(response); exchange.close();
         }); server.start();
         try {
-            AiClient client = new AiClient("http://127.0.0.1:" + server.getAddress().getPort(), service, "http://127.0.0.1:1", storage, callbacks);
+            AiClient client = new AiClient("http://127.0.0.1:" + server.getAddress().getPort(), service, "http://127.0.0.1:1", storage, longRun);
             assertEquals("SUCCEEDED", client.analyze(task, "file:///ignored-client-url").get("status"));
             assertEquals("http://127.0.0.1:1/api/internal/tasks/" + task.getId() + "/progress", payload.get().get("callbackUrl"));
             assertFalse(payload.get().containsKey("internalToken")); assertTrue(validWhileRunning.get());
-            assertFalse(callbacks.permits(task.getId(), delivered.get()));
+            assertFalse(longRun.permits(task.getId(), delivered.get()));
         } finally { server.stop(0); }
     }
 

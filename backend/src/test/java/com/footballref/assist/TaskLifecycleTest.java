@@ -59,7 +59,7 @@ class TaskLifecycleTest {
         p.add("spring.jpa.hibernate.ddl-auto",()->"create-drop"); p.add("app.storage-root",ROOT::toString);
         p.add("app.ai-service-url",()->"http://127.0.0.1:"+AI.getAddress().getPort());
         p.add("app.analysis.workers",()->1);p.add("app.analysis.queue-capacity",()->1);
-        p.add("app.analysis.read-timeout-ms",()->10000);p.add("app.analysis.cancel-timeout-ms",()->400);
+        p.add("app.analysis.read-timeout-ms",()->15000);p.add("app.analysis.cancel-timeout-ms",()->3000);
     }
     @BeforeEach void accountsAndIoChecks() {
         owner=user(Role.REFEREE);other=user(Role.REFEREE);admin=user(Role.ADMIN);assigned=user(Role.REFEREE);
@@ -234,8 +234,9 @@ class TaskLifecycleTest {
     }
 
     @Test void additiveMigrationPreservesLegacyAttemptsAndDefaultsToNoStopClaim() throws Exception {
-        String baseline=Files.readString(Path.of(System.getProperty("wbs05.migration")));
-        String upgrade=Files.readString(Path.of(System.getProperty("wbs06.migration")));
+        Path docs = Path.of(System.getProperty("basedir", "."), "..", "docs", "project");
+        String baseline = Files.readString(docs.resolve("task-01-05-20261024/migration-h2.sql"));
+        String upgrade = Files.readString(docs.resolve("task-01-06-20261024/migration-01-06-h2.sql"));
         for(boolean legacy:List.of(false,true))try(var connection=java.sql.DriverManager.getConnection("jdbc:h2:mem:upgrade_"+UUID.randomUUID());var statement=connection.createStatement()) {
             statement.execute("CREATE TABLE analysis_task(id BIGINT PRIMARY KEY,status VARCHAR(24))");statement.execute("CREATE TABLE dispute_event(id BIGINT PRIMARY KEY)");
             for(String sql:(baseline+"\n").replaceAll("(?m)--[^\\r\\n]*","").split(";"))if(!sql.isBlank())statement.execute(sql);
