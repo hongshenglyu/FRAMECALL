@@ -385,7 +385,8 @@ export function convertV1ContactProcess(process, segment, mediaRef) {
   const id = `${segment.segmentId}:V1:${process.id}`, peak = point(seed.pts);
   return {
     prediction: { id, eventType: "CONTACT", peak, playableClipId: id,
-      reviewEvidence: { seedPeak: peak, triggerRef: seed.uid, pair: seed.pair, frameIndex: seed.i, support: seed } },
+      reviewEvidence: { seedPeak: peak, triggerRef: seed.uid, pair: seed.pair, points: seed.points,
+        frameIndex: seed.i, support: seed } },
     window: { id, kind: "SOURCE", mediaRef, start: point(lo), end: point(hi) }
   };
 }

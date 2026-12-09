@@ -20,6 +20,7 @@ pre { white-space: pre-wrap; }
 <label>选择对应物理部件的原片 <input id="source" type="file" accept="video/*"></label>
 <label>原片首帧 PTS <input id="origin" type="number" step="1"></label>
 <button id="seek">定位候选原始峰值</button>
+<button id="seekTruth">定位人工首次接触</button>
 <label><input id="overlay" type="checkbox"> 在候选峰值显示缓存中的 Track ID 和位置</label>
 <div id="picture"><video id="video" controls></video><canvas id="drawing"></canvas></div>
 <pre id="proof"></pre>
@@ -41,7 +42,7 @@ const $ = id => document.getElementById(id);
 const video = $("video"), canvas = $("drawing");
 const decisions = new Map();
 const noTracks = new Map();
-let events = [], edges = [], selected, segment, mediaUrl, mediaPart;
+let events = [], edges = [], selected, focus, segment, mediaUrl, mediaPart;
 const key = item => JSON.stringify([item.matchId, item.method, item.truthId, item.predictionId]);
 const options = (id, rows) => $(id).replaceChildren(...rows.map((row, i) => new Option(row, i)));
 const fileJson = async el => JSON.parse(await el.files[0].text());
@@ -52,7 +53,8 @@ const seconds = point => {
 function paint() {
   canvas.width = video.videoWidth;
   canvas.height = video.videoHeight;
-  if (!$("overlay").checked || !segment || mediaPart !== selected.peak.partId || !video.paused ||
+  if (!$("overlay").checked || !segment || !selected || focus !== selected.peak ||
+      mediaPart !== selected.peak.partId || !video.paused ||
       $("origin").value === "" || Math.abs(video.currentTime - seconds(selected.peak)) > 0.04) return;
   const ctx = canvas.getContext("2d");
   ctx.fillStyle = "#00ffdf";
@@ -62,12 +64,18 @@ function paint() {
     ctx.fillText(selected.proof.pair[i].split(":").at(-1), x + 6, y - 5);
   });
 }
-function showEdge() {
+function focusOn(point) {
   const { match } = events[$("truth").value];
-  selected = edges[$("edge").value];
-  segment = match.segments.find(s => s.segmentId === selected?.peak.segmentId);
+  const next = match.segments.find(s => s.segmentId === point?.segmentId);
+  if (segment?.partId !== next?.partId) $("origin").value = next?.mediaStartPts ?? "";
+  segment = next;
+  focus = point;
   $("part").textContent = segment ? `原片部件 ${segment.partId}` : "";
-  $("origin").value = segment?.mediaStartPts ?? "";
+}
+function showEdge() {
+  const { truth } = events[$("truth").value];
+  selected = edges[$("edge").value];
+  focusOn(selected?.peak ?? truth.firstContact);
   $("proof").textContent = selected ? JSON.stringify({
     人工首次接触: events[$("truth").value].truth.firstContact,
     原始峰值: selected.peak, 时差毫秒: selected.errorMs, 回看片段: selected.window,
@@ -103,14 +111,19 @@ $("source").onchange = ({target}) => {
   mediaPart = segment.partId;
   video.src = mediaUrl = URL.createObjectURL(target.files[0]);
 };
-$("seek").onclick = () => {
+function seek(point) {
+  if (!point) return;
+  focusOn(point);
   if (!segment || mediaPart !== segment.partId || $("origin").value === "") {
     $("status").textContent = "请载入对应原片并填写原片首帧 PTS";
     return;
   }
   video.pause();
-  video.currentTime = seconds(selected.peak);
-};
+  video.currentTime = seconds(point);
+  paint();
+}
+$("seek").onclick = () => seek(selected?.peak);
+$("seekTruth").onclick = () => seek(events[$("truth").value]?.truth.firstContact);
 $("truth").onchange = showTruth;
 $("edge").onchange = showEdge;
 $("overlay").onchange = video.onseeked = video.onplay = video.onpause = paint;

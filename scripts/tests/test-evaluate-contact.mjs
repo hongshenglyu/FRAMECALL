@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { evaluateContact, convertContactCandidates, collectContactReviewEdges } from "../evaluate-contact.mjs";
+import { evaluateContact, convertContactCandidates, collectContactReviewEdges, convertV1ContactProcess } from "../evaluate-contact.mjs";
 
 const fixture = () => JSON.parse(readFileSync(new URL("../../docs/examples/contact-evaluation.synthetic.json", import.meta.url), "utf8"));
 const point = sourcePts => ({ segmentId: "S1", partId: "SYNTH-P1", sourcePts });
@@ -145,6 +145,15 @@ test("adjudicated inputs cannot fall back to timing alone", () => {
   m.coverageReviewRef = m.predictionRunRef = m.segments[0].predictionRunRef = "synthetic-only";
   m.truth[0].decision = { source:"LICENSED_REFEREE_ADJUDICATION", annotatorId:"A", reviewerId:"B", recordRef:"fixture" };
   assert.throws(() => evaluateContact(input), /Missing participant review/);
+});
+
+test("V1 uses its seed frame for both matching and Track ID overlay", () => {
+  const seed = { pts: 1200, i: 7, uid: ["A", 3], pair: ["S:T1","S:T2"], points: [[30,70],[55,75]] };
+  const { prediction } = convertV1ContactProcess({ id: 2, seed, peak: { pts: 1300 }, window: [900,2000] },
+    { partId: "P", segmentId: "S" }, "source.mp4");
+  assert.equal(prediction.peak.sourcePts, 1200);
+  assert.deepEqual(prediction.reviewEvidence.points, seed.points);
+  assert.deepEqual(prediction.reviewEvidence.pair, seed.pair);
 });
 
 test("reviewed uncertainty admits one optimistic match and keeps the same truth denominator", () => {
