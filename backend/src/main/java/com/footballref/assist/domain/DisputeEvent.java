@@ -53,7 +53,8 @@ public class DisputeEvent {
     @Column(nullable = false, length = 600)
     private String clipPath;
 
-    @Column(nullable = false, length = 200)
+    @Lob
+    @Column(nullable = false, length = 65_535)
     private String involvedTrackIds;
 
     @Lob
