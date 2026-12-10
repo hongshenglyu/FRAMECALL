@@ -6,7 +6,8 @@
 </style>
 <h1>争抢 1 · 核对剩余画面</h1>
 <p>看右图圈出的两个人，和左图你点的 A、B 比较。只要有人不同，或属于另一次争抢，就可以选「不对应」。同次进攻里其他人发生接触，可以单独注明。</p>
-<section><div><h2>你点的首次接触双方</h2><img id="anchor" src="anchor.jpg" alt="首次接触原帧及人工点位 A、B"></div>
+<nav id="matchNav" hidden><label>跳到争抢 <select id="eventList"></select></label><button id="nextEvent">下一次未完成的争抢</button> <strong id="matchCount"></strong></nav>
+<section><div><h2 id="referenceTitle">你点的首次接触双方</h2><img id="anchor" alt="人工初标的首次接触原帧"><button hidden id="contestVideo">播放这次已标争抢</button></div>
 <div><h2 id="caption"></h2><img id="peak" alt="候选原始峰值帧与配对脚点"><button id="prev">上一张</button><button id="next">下一张</button> <button id="watch">看这一刻的前后原片</button></div></section>
 <div id="choices"></div><video hidden id="video" controls></video>
 <footer><label>复核人 <input id="name" size="12" placeholder="填写本人姓名或编号"></label>
@@ -18,18 +19,33 @@
 <script type="application/json" id="data">__DATA__</script>
 <script>
 "use strict";
-const d=JSON.parse(document.querySelector("#data").textContent), el=id=>document.getElementById(id);
-const frames=d.frames, all=frames.flatMap(f=>f.pairs.flat()), key=e=>JSON.stringify([e.method,e.predictionId]);
-const store="framecall-remainder:"+d.receiptHash+":"+d.bundleHash;
+const pack=JSON.parse(document.querySelector("#data").textContent), el=id=>document.getElementById(id);
+const events=pack.events||[pack], key=e=>JSON.stringify([e.method,e.predictionId]);
+const store="framecall-remainder:"+pack.receiptHash+":"+pack.bundleHash+(pack.events?":whole":"");
+let current=0,d,frames,all,book={},auto=null;
 const options=[["","请选择"],["DIFFERENT","不对应"],["SAME_PAIR_AND_CONTEST","原标双方的同一次争抢"],["OTHER_CONTACT_IN_ATTACK","同次攻防中的另一处接触"],["MATCH_UNCERTAIN","已核查，仍看不清"],["PENDING","留待核查"]];
 let index=0,timer,answers={},seen=new Set();
 function save(){
-  try{localStorage.setItem(store,JSON.stringify({answers,name:el("name").value,note:el("note").value}))}
+  book[current]={answers,note:el("note").value,index,time:new Date().toISOString()};
+  try{localStorage.setItem(store,JSON.stringify({book,current,answers,name:el("name").value,note:el("note").value}))}
   catch{el("status").textContent="浏览器未能暂存，请导出进度。"}
 }
-try{const saved=JSON.parse(localStorage.getItem(store));if(saved){answers=saved.answers;el("name").value=saved.name;el("note").value=saved.note}}catch{}
+try{const saved=JSON.parse(localStorage.getItem(store));if(saved){book=saved.book||{0:saved};current=saved.current||0;el("name").value=saved.name}}catch{}
+function stopAuto(){clearInterval(auto);auto=null;if(el("auto"))el("auto").textContent="自动翻图"}
+function openEvent(i){
+  stopAuto();el("video").pause();el("video").hidden=true;el("video").removeAttribute("src");el("video").load();
+  current=i;d=events[i];frames=d.frames;all=frames.flatMap(f=>f.pairs.flat());
+  const saved=book[i]||{};answers=saved.answers||{};index=saved.index||0;seen=new Set();
+  el("note").value=saved.note||"";el("anchor").src=d.anchorFile||"anchor.jpg";revoke();
+  if(pack.events){
+    el("eventList").value=i;el("referenceTitle").textContent=d.hasPoints?"你点的首次接触双方":"已标的首次接触 · 原片";
+    document.querySelector("h1").textContent="第 "+(i+1)+" 次争抢";
+  }
+  render();
+}
 function revoke(){el("attest").checked=false;el("batch").disabled=true}
-function progress(){const n=all.filter(e=>answers[key(e)]&&answers[key(e)]!=="PENDING").length;el("status").textContent="本次已选 "+n+" / "+all.length+" 条，另保留此前 "+d.previous.rows.length+" 条。"}
+function complete(i){const s=book[i];return !!s?.note?.trim()&&events[i].frames.every(f=>f.pairs.every(p=>p.every(e=>s.answers[key(e)]&&s.answers[key(e)]!=="PENDING")))}
+function progress(){const n=all.filter(e=>answers[key(e)]&&answers[key(e)]!=="PENDING").length;el("status").textContent="本次争抢已选 "+n+" / "+all.length+" 条。";if(pack.events)el("matchCount").textContent="已填完 "+events.filter((_,i)=>complete(i)).length+" / "+events.length+" 次争抢";}
 function playback(start,end){
   clearTimeout(timer);const v=el("video");v.hidden=false;
   if(!v.getAttribute("src"))v.src=d.video;
@@ -57,7 +73,7 @@ function render(){
   }
   for(const [i,edges] of f.pairs.entries()){
     const div=document.createElement("div");choices.append(div);
-    selectFor("第 "+(i+1)+" 对（"+(i?"黄色":"青色")+"）",edges,div);
+    selectFor("第 "+(i+1)+" 对（"+["青色","黄色","粉色"][i]+"）",edges,div);
     const more=document.createElement("details"),title=document.createElement("summary");title.textContent="分开核对各方法的原始窗口";more.append(title);div.append(more);
     for(const e of edges){
       const row=document.createElement("div");more.append(row);selectFor(e.method+" · "+e.predictionId,[e],row);
@@ -69,28 +85,44 @@ function render(){
   peak.onload=ready;el("anchor").onload=ready;
   if(peak.getAttribute("src")!==f.file)peak.src=f.file;ready();progress();
 }
-el("prev").onclick=()=>{index--;el("video").pause();render()};
-el("next").onclick=()=>{index++;el("video").pause();render()};
-el("watch").onclick=()=>playback(frames[index].pts-2/d.scale,frames[index].pts+2/d.scale);
+el("prev").onclick=()=>{stopAuto();index--;el("video").pause();save();render()};
+el("next").onclick=()=>{stopAuto();index++;el("video").pause();save();render()};
+el("watch").onclick=()=>{stopAuto();playback(frames[index].pts-2/d.scale,frames[index].pts+2/d.scale)};
 el("attest").onchange=()=>{el("batch").disabled=!el("attest").checked||seen.size!==frames.length};
 el("batch").onclick=()=>{
   if(!el("attest").checked||seen.size!==frames.length)return;
   for(const e of all)if(!answers[key(e)])answers[key(e)]="DIFFERENT";
   revoke();save();render();
 };
-el("name").oninput=save;el("note").oninput=save;
+el("name").oninput=save;el("note").oninput=()=>{save();progress()};
 el("export").onclick=()=>{
-  const reviewer=el("name").value.trim(),notes=el("note").value.trim();
-  if(!reviewer||!notes){el("status").textContent="请填写复核人和实际观察依据。";return}
-  if(reviewer!==d.previous.reviewer){el("status").textContent="本页续接同一复核人记录。请核对与上次导出一致的姓名或编号。";return}
-  const rows=all.filter(e=>answers[key(e)]&&answers[key(e)]!=="PENDING").map(e=>{
-    const val=answers[key(e)],other=val==="OTHER_CONTACT_IN_ATTACK";
-    return {matchId:d.identity.matchId,truthId:d.identity.truthId,method:e.method,predictionId:e.predictionId,
-      reviewer,notes,reviewedAt:new Date().toISOString(),reviewMode:"COMPARED_SOURCE_PEAKS",decision:other?"DIFFERENT":val,...(other?{contextRelation:val}:{})};
-  });
-  const a=document.createElement("a");a.download="contact-contest-1-progress.json";
-  a.href=URL.createObjectURL(new Blob([JSON.stringify({...d.previous,rows:[...d.previous.rows,...rows]},null,2)],{type:"application/json"}));
+  const reviewer=el("name").value.trim();
+  if(reviewer!==pack.previous.reviewer){el("status").textContent="请填写与上次导出一致的复核人姓名或编号。";return}
+  save();const rows=[];
+  for(const [i,s] of Object.entries(book)){
+    const event=events[i];for(const e of event.frames.flatMap(f=>f.pairs.flat())){
+      const val=s.answers[key(e)];if(!val||val==="PENDING")continue;
+      if(!s.note.trim()){el("status").textContent="第 "+(+i+1)+" 次争抢已选判断，请补一句实际观察依据后再导出。";return}
+      const other=val==="OTHER_CONTACT_IN_ATTACK";
+      rows.push({matchId:event.identity.matchId,truthId:event.identity.truthId,method:e.method,predictionId:e.predictionId,
+        reviewer,notes:s.note.trim(),reviewedAt:s.time,reviewMode:"COMPARED_SOURCE_PEAKS",decision:other?"DIFFERENT":val,...(other?{contextRelation:val}:{})});
+    }
+  }
+  const a=document.createElement("a");a.download=pack.events?"23A6-全部争抢复核.json":"contact-contest-1-progress.json";
+  a.href=URL.createObjectURL(new Blob([JSON.stringify({...pack.previous,rows:[...pack.previous.rows,...rows]},null,2)],{type:"application/json"}));
   a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);progress();
 };
-el("name").placeholder=d.previous.reviewer;render();
+if(pack.events){
+  document.title="23A6 · 全部争抢复核";el("matchNav").hidden=false;
+  document.querySelector("h1+p").textContent="先看左边已标的争抢，再看右边每对圈出的人。仅原来的双方在同一次争抢中接触时，选「原标双方的同一次争抢」。";
+  events.forEach((_,i)=>el("eventList").add(new Option("第 "+(i+1)+" 次",i)));
+  el("eventList").onchange=()=>{save();openEvent(+el("eventList").value);save()};
+  el("nextEvent").onclick=()=>{save();for(let n=1;n<=events.length;n++){const i=(current+n)%events.length;if(!complete(i)){openEvent(i);save();return}}progress();el("status").textContent="全部已填完，请导出。"};
+  el("contestVideo").hidden=false;el("contestVideo").onclick=()=>{stopAuto();playback(...d.contest)};
+  const b=document.createElement("button");b.id="auto";el("next").after(b);
+  b.onclick=()=>{if(auto){stopAuto();return}if(index===frames.length-1){index=0;render()}b.textContent="暂停翻图";
+    auto=setInterval(()=>{if(document.hidden){stopAuto();return}if(!seen.has(index))return;if(index===frames.length-1){stopAuto();return}index++;render()},1800)};
+  el("choices").addEventListener("pointerdown",stopAuto);
+}
+el("name").placeholder=pack.previous.reviewer;openEvent(current);
 </script></html>
