@@ -71,6 +71,31 @@ def prepare(args):
     print(f'{len(images)} original frames, {args.out / "index.html"}')
 
 
+def focused_page(path, data, review, match, anchor_hints):
+    if review["firstStatus"] != "IDENTIFIED" or any(len(keys) != 1 for keys in anchor_hints):
+        raise ValueError("Focused review requires two unambiguous point-to-box hints")
+    pair = {keys[0] for keys in anchor_hints}
+    if len(pair) != 2:
+        raise ValueError("Both points lead to the same observed track")
+    identity = data["identity"]
+    truth = next(t for t in match["truth"] if t["id"] == identity["truthId"])
+    all_edges = [e for e in match["evidence"] if e["truthId"] == truth["id"]]
+    focus = [e for e in all_edges if e["peak"]["partId"] == identity["partId"] and pair.intersection(e["proof"]["pair"])]
+    focus.sort(key=lambda e: (-len(pair.intersection(e["proof"]["pair"])), e["peak"]["sourcePts"]))
+    if not focus:
+        raise ValueError("No candidate shares either indicated track")
+    part = identity["partId"]
+    subset = dict(match, truth=[truth], evidence=focus)
+    payload = dict(bundle={"methods": sorted({e["method"] for e in focus}), "matches": [subset]},
+                   media={part:data["source"]}, total=len(all_edges), count=len(focus),
+                   anchorImage=(path.parent / data["frames"][data["first"]]["file"]).resolve().as_uri(),
+                   points=[p for p in review["points"] if p["role"]=="FIRST_CONTACT"])
+    template = (Path(__file__).parent/"match-annotation"/"contact-review.html").read_text(encoding="utf-8")
+    embedded = json.dumps(payload, ensure_ascii=False).replace("<","\\u003c")
+    path.write_text(template.replace("<!--POINT_REVIEW_DATA-->",
+                                     f'<script id="pointReviewData" type="application/json">{embedded}</script>'),encoding="utf-8")
+
+
 def locate(args):
     data, review = read(args.out / "source.json"), read(args.review)
     if (review["identity"] != data["identity"] or review["schema"] != "framecall.contest-points.v1"
@@ -129,6 +154,8 @@ def locate(args):
     suggestions.sort(key=lambda g:g["anchorHint"]!="POSSIBLE_FIRST_PAIR")
     write(args.report,dict(identity=ident,reviewSha256=hashlib.sha256(args.review.read_bytes()).hexdigest(),
                            status="SUGGESTIONS_ONLY",pointHints=hints,groups=suggestions))
+    if getattr(args,"focus_page",False):
+        focused_page(args.out/"focus-review.html", data, review, match, anchor_hints)
     print(f"{len(hints)} observed points, {len(edges)} original candidate references; no formal decisions")
 
 
@@ -141,6 +168,7 @@ if __name__ == "__main__":
     prep.add_argument("--sources",type=Path,required=True)
     prep.add_argument("--index",type=Path,default=Path("storage/annotations/full-match/frame-index"))
     align=commands.add_parser("locate")
+    align.add_argument("--focus-page", action="store_true", help="Prepare a separate partial review when both clicked tracks are unique.")
     for name in ("review","run","report"):
         align.add_argument("--"+name,type=Path,required=True)
     for cmd in (prep,align):
