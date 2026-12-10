@@ -23,10 +23,9 @@ def digest(path):
 def marked(image, pairs, labels):
     draw = ImageDraw.Draw(image)
     font = ImageFont.truetype("arialbd.ttf", 32)
-    colors = ["#5fffd1", "#ffd250", "#ff9ee8"]
-    if len(pairs) > len(colors):
-        raise ValueError("Too many pairs for this display")
-    for points, label, color in zip(pairs, labels, colors):
+    colors = ["#5fffd1", "#ffd250", "#ff9ee8", "#84b8ff"]
+    for index, (points, label) in enumerate(zip(pairs, labels, strict=True)):
+        color = colors[index % len(colors)]
         for i, (x, y) in enumerate(points):
             draw.ellipse((x-12, y-12, x+12, y+12), outline="black", width=7)
             draw.ellipse((x-12, y-12, x+12, y+12), outline=color, width=4)

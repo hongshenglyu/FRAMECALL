@@ -79,7 +79,7 @@ function render(){
   }
   for(const [i,edges] of f.pairs.entries()){
     const div=document.createElement("div");choices.append(div);
-    selectFor("第 "+(i+1)+" 对（"+["青色","黄色","粉色"][i]+"）",edges,div);
+    selectFor("第 "+(i+1)+" 对（"+["青色","黄色","粉色","蓝色"][i%4]+"）",edges,div);
     const more=document.createElement("details"),title=document.createElement("summary");title.textContent="分开核对各方法的原始窗口";more.append(title);div.append(more);
     for(const e of edges){
       const row=document.createElement("div");more.append(row);selectFor(e.method+" · "+e.predictionId,[e],row);
