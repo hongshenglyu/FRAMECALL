@@ -142,6 +142,7 @@ async function load(bundle,files={}){
 }
 function drawMarkers(canvas,ctx,e){
   (e.proof?.points??[]).forEach(([x,y],i)=>{
+    if(e.method==="V1"){x*=canvas.width;y*=canvas.height}
     ctx.strokeStyle="#10241e";ctx.lineWidth=10;ctx.beginPath();ctx.arc(x,y,16,0,2*Math.PI);ctx.stroke();
     ctx.strokeStyle="#5fffd1";ctx.lineWidth=5;ctx.stroke();ctx.font="bold 34px sans-serif";
     const label=i===0?"A":"B";
@@ -207,7 +208,7 @@ async function buildStrip(){
       const scale=Math.min(1,640/source.videoWidth);
       canvas.width=Math.round(source.videoWidth*scale);canvas.height=Math.round(source.videoHeight*scale);
       const ctx=canvas.getContext("2d");ctx.scale(scale,scale);ctx.drawImage(source,0,0);
-      drawMarkers({width:source.videoWidth},ctx,e);
+      drawMarkers({width:source.videoWidth,height:source.videoHeight},ctx,e);
       const box=document.createElement("input");box.type="checkbox";
       box.disabled=decisions.has(key(e)) || e.proof?.points?.length!==2;
       box.onchange=()=>{if(box.checked)checked.add(e);else checked.delete(e);updateChecked()};

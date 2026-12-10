@@ -36,6 +36,16 @@ def marked(image, pairs, labels):
     return image
 
 
+def marked_candidates(frame, groups):
+    pairs = []
+    for edges in groups.values():
+        e = edges[0]
+        ordered = sorted(zip(e["proof"]["pair"], e["proof"]["points"], strict=True))
+        pairs.append([(x*frame.width, y*frame.height) if e["method"] == "V1" else (x,y)
+                      for _, (x,y) in ordered])
+    return marked(frame.to_image(), pairs, [str(i+1) for i in range(len(pairs))])
+
+
 def prepare(bundle, verification, pointing, out):
     pilot = verification.parent
     verified, source, points = read(verification), read(pilot/"source.json"), read(pointing)
@@ -65,7 +75,7 @@ def prepare(bundle, verification, pointing, out):
         signature = tuple(sorted(zip(proof["pair"], map(tuple, proof["points"]))))
         if len(signature) != 2 or len({entry[0] for entry in signature}) != 2:
             raise ValueError("Missing pair coordinates")
-        by_pts[e["peak"]["sourcePts"]].setdefault(signature, []).append(e)
+        by_pts[e["peak"]["sourcePts"]].setdefault((e["method"] == "V1", signature), []).append(e)
     anchor = source["frames"][source["first"]]
     first = sorted((p for p in points["points"] if p["role"] == "FIRST_CONTACT"), key=lambda p:p["person"])
     if [p["person"] for p in first] != ["A","B"] or any(p["pts"] != anchor["pts"] for p in first):
@@ -92,8 +102,7 @@ def prepare(bundle, verification, pointing, out):
                 groups = by_pts[frame.pts]
                 if len(groups) > 2:
                     raise ValueError("Layout supports up to two pairs per frame")
-                image = marked(frame.to_image(), [[xy for _,xy in sig] for sig in groups],
-                               [str(i+1) for i in range(len(groups))])
+                image = marked_candidates(frame, groups)
                 name = f"peak-{frame.pts}.jpg"
                 image.save(out/name, quality=93)
                 frames.append(dict(file=name, pts=frame.pts, pairs=list(groups.values())))

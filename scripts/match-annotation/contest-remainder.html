@@ -44,7 +44,7 @@ function openEvent(i){
   render();
 }
 function revoke(){el("attest").checked=false;el("batch").disabled=true}
-function complete(i){const s=book[i];return !!s?.note?.trim()&&events[i].frames.every(f=>f.pairs.every(p=>p.every(e=>s.answers[key(e)]&&s.answers[key(e)]!=="PENDING")))}
+function complete(i){const s=book[i];return !events[i].frames.length || !!s?.note?.trim()&&events[i].frames.every(f=>f.pairs.every(p=>p.every(e=>s.answers[key(e)]&&s.answers[key(e)]!=="PENDING")))}
 function progress(){const n=all.filter(e=>answers[key(e)]&&answers[key(e)]!=="PENDING").length;el("status").textContent="本次争抢已选 "+n+" / "+all.length+" 条。";if(pack.events)el("matchCount").textContent="已填完 "+events.filter((_,i)=>complete(i)).length+" / "+events.length+" 次争抢";}
 function playback(start,end){
   clearTimeout(timer);const v=el("video");v.hidden=false;
@@ -63,6 +63,12 @@ function selectFor(label,edges,parent){
 }
 function render(){
   const f=frames[index], peak=el("peak");
+  if(el("auto"))el("auto").disabled=!f;
+  if(!f){
+    el("caption").textContent="本事件没有待核候选";peak.removeAttribute("src");
+    for(const id of ["prev","next","watch","attest","batch"])el(id).disabled=true;
+    el("choices").replaceChildren();progress();return;
+  }
   el("caption").textContent="候选画面 "+(index+1)+" / "+frames.length+"　距首次接触 "+((f.pts-d.anchor)*d.scale).toFixed(2)+" 秒";
   el("prev").disabled=index===0;el("next").disabled=index===frames.length-1;
   const choices=el("choices");choices.replaceChildren();
@@ -97,7 +103,7 @@ el("batch").onclick=()=>{
 el("name").oninput=save;el("note").oninput=()=>{save();progress()};
 el("export").onclick=()=>{
   const reviewer=el("name").value.trim();
-  if(reviewer!==pack.previous.reviewer){el("status").textContent="请填写与上次导出一致的复核人姓名或编号。";return}
+  if(!reviewer || (pack.previous.reviewer && reviewer!==pack.previous.reviewer)){el("status").textContent="请填写与上次导出一致的复核人姓名或编号。";return}
   save();const rows=[];
   for(const [i,s] of Object.entries(book)){
     const event=events[i];for(const e of event.frames.flatMap(f=>f.pairs.flat())){
@@ -108,12 +114,12 @@ el("export").onclick=()=>{
         reviewer,notes:s.note.trim(),reviewedAt:s.time,reviewMode:"COMPARED_SOURCE_PEAKS",decision:other?"DIFFERENT":val,...(other?{contextRelation:val}:{})});
     }
   }
-  const a=document.createElement("a");a.download=pack.events?"23A6-全部争抢复核.json":"contact-contest-1-progress.json";
-  a.href=URL.createObjectURL(new Blob([JSON.stringify({...pack.previous,rows:[...pack.previous.rows,...rows]},null,2)],{type:"application/json"}));
+  const a=document.createElement("a");a.download=pack.events?(pack.matchId||"23A6")+"-全部争抢复核.json":"contact-contest-1-progress.json";
+  a.href=URL.createObjectURL(new Blob([JSON.stringify({...pack.previous,reviewer,rows:[...pack.previous.rows,...rows]},null,2)],{type:"application/json"}));
   a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);progress();
 };
 if(pack.events){
-  document.title="23A6 · 全部争抢复核";el("matchNav").hidden=false;
+  document.title=(pack.matchId||"23A6")+" · 全部争抢复核";el("matchNav").hidden=false;
   document.querySelector("h1+p").textContent="先看左边已标的争抢，再看右边每对圈出的人。仅原来的双方在同一次争抢中接触时，选「原标双方的同一次争抢」。";
   events.forEach((_,i)=>el("eventList").add(new Option("第 "+(i+1)+" 次",i)));
   el("eventList").onchange=()=>{save();openEvent(+el("eventList").value);save()};
@@ -124,5 +130,5 @@ if(pack.events){
     auto=setInterval(()=>{if(document.hidden){stopAuto();return}if(!seen.has(index))return;if(index===frames.length-1){stopAuto();return}index++;render()},1800)};
   el("choices").addEventListener("pointerdown",stopAuto);
 }
-el("name").placeholder=pack.previous.reviewer;openEvent(current);
+if(pack.previous.reviewer)el("name").placeholder=pack.previous.reviewer;openEvent(current);
 </script></html>
