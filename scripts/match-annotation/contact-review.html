@@ -11,6 +11,7 @@
 <header><span class="brand">FRAMECALL · 裁判复核</span><span id="progress"></span></header>
 <section class="setup" id="setup">
 <h1>核对争抢双方</h1><p id="intro">正在准备比赛画面…</p>
+<p id="pilotEntry" hidden><a id="pilotLink">打开原片，直接点人</a></p>
 <label id="pick" hidden>请选择核对材料 JSON <input id="bundle" type="file" accept=".json"></label>
 <form class="row" id="start"><label>裁判标识 <input id="reviewer" required autocomplete="off" placeholder="填写你的姓名或标识"></label><button class="primary" disabled>开始核对</button></form>
 </section>
@@ -346,7 +347,18 @@ $("export").onclick=()=>{
 function manual(){$("pick").hidden=false;$("intro").textContent="先选择核对材料，再填裁判标识开始。"}
 if(location.protocol==="file:"){
   const script=document.createElement("script");script.src="../../storage/experiments/contact-review/session.js";
-  script.onload=()=>load(window.contactSession.bundle,window.contactSession.media).catch(manual);
+  script.onload=async()=>{
+    try{
+      const {bundle,media,pilot}=window.contactSession;
+      await load(bundle,media);
+      if(pilot){
+        $("pilotLink").href=pilot.url;
+        $("pilotEntry").hidden=false;
+        $("intro").textContent="争抢 "+pilot.number+" 已定位。可以先在原片上点出双方。";
+        $("start").querySelector("button").textContent="进入原逐候选核对页";
+      }
+    }catch{manual()}
+  };
   script.onerror=manual;document.head.append(script);
 }else manual();
 </script></html>

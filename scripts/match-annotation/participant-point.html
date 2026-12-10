@@ -1,0 +1,97 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>原片点人 · FRAMECALL</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f5f2;color:#19332b;font:16px/1.5 system-ui,sans-serif}main{max-width:1080px;padding:18px;margin:auto}h1{margin:.4em 0;font-size:clamp(24px,4vw,34px)}p{margin:6px 0 12px}header,.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header{justify-content:space-between;color:#405a50}button,select,input{font:inherit;color:inherit;border:1px solid #94a69b;background:white;border-radius:5px;padding:6px 10px}button{cursor:pointer}.primary{background:#155745;color:white;border-color:#155745}button:disabled{opacity:.5}.screen{position:relative;background:#14211c}canvas,video{display:block;width:100%;height:auto}canvas{cursor:crosshair;touch-action:manipulation}[hidden]{display:none!important}.row,details{margin:10px 0}summary{cursor:pointer}#slider{width:min(440px,75%)}#status{color:#215143}button:focus-visible,input:focus-visible{outline:3px solid #508f77}ol{padding-left:24px}
+</style>
+<main><header><strong>FRAMECALL · 原片点人</strong><span id="event"></span></header>
+<h1 id="prompt"></h1><p id="guide"></p>
+<div class="row"><button id="play">看这段争抢</button><button id="anchor">回到首次接触画面</button><button id="undo">撤销上一点</button></div>
+<div class="screen"><canvas id="image" aria-label="原片标记画面"></canvas><video id="video" controls playsinline hidden></video></div>
+<p id="marks"></p>
+<div class="row" id="firstTools"><button id="unknown">首次接触双方看不清</button></div>
+<details id="later"><summary>还有人参与，补记后续画面</summary>
+<p>拖到你看清的画面，选择球员，再点他的位置。只看见他参与时，可以留空接触对象。</p>
+<label>选择画面 <input id="slider" type="range" step="1"></label><span id="frame"></span>
+<div class="row"><label>球员 <select id="who"></select></label><label>此时与谁接触 <select id="partner"></select></label></div></details>
+<label>补充说明（选填） <input id="note" placeholder="例如遮挡、衣服颜色"></label>
+<div class="row"><label>裁判标识 <input id="name" autocomplete="off"></label><button class="primary" id="save">保存并导出本段</button></div>
+<p id="status" role="status"></p><details><summary>本段已点位置</summary><ol id="list"></ol></details></main>
+<script id="data" type="application/json">__SOURCE_DATA__</script>
+<script>
+const data=JSON.parse(document.querySelector("#data").textContent),$=id=>document.getElementById(id);
+const canvas=$("image"),ctx=canvas.getContext("2d"),v=$("video"),frames=data.frames;
+const nameFor=i=>i<26?String.fromCharCode(65+i):"球员"+(i+1);
+const first=()=>points.filter(p=>p.role==="FIRST_CONTACT");
+const key="framecall.contest-points.v1."+JSON.stringify(data.identity);
+let points=[],uncertain=false,index=data.first,bitmap,serial=0;
+$("event").textContent="争抢 "+data.number+" · "+data.identity.matchId;
+$("slider").max=frames.length-1;
+function draft(){return {points,uncertain,reviewer:$("name").value,note:$("note").value}}
+function keep(){try{localStorage.setItem(key,JSON.stringify(draft()))}catch{$("status").textContent="浏览器未能暂存，请在离开前导出。"}}
+try{const old=JSON.parse(localStorage.getItem(key));if(old){points=old.points;uncertain=old.uncertain;$("name").value=old.reviewer;$("note").value=old.note}}catch{}
+function draw(){
+  if(!bitmap)return;
+  canvas.width=bitmap.naturalWidth;canvas.height=bitmap.naturalHeight;ctx.drawImage(bitmap,0,0);
+  for(const p of points.filter(p=>p.pts===frames[index].pts)){
+    ctx.beginPath();ctx.arc(p.x,p.y,12,0,2*Math.PI);ctx.strokeStyle="#111";ctx.lineWidth=8;ctx.stroke();
+    ctx.strokeStyle="#6affd7";ctx.lineWidth=4;ctx.stroke();ctx.font="bold 32px sans-serif";ctx.lineWidth=6;ctx.strokeStyle="#13251f";
+    ctx.strokeText(p.person,p.x+15,p.y-8);ctx.fillStyle="white";ctx.fillText(p.person,p.x+15,p.y-8);
+  }
+}
+function update(){
+  const n=first().length,complete=uncertain||n===2;
+  $("prompt").textContent=complete?(uncertain?"首次接触已记为看不清":"首次接触双方已点好"):(n?"再点和他接触的那个人":"点一下最先发生接触的其中一人");
+  $("guide").textContent=complete?"如果还有其他人参与，可以补记；看完即可保存。":"已经停在原初标的首次接触帧。点在球员身体上，先点哪一方都可以。";
+  $("marks").textContent=uncertain?"首次双方存疑":"首次接触　"+(n?first().map(p=>p.person).join(" 和 "):"待指认");
+  $("firstTools").hidden=complete;$("undo").disabled=!uncertain&&!points.length;
+  $("later").hidden=!complete;if(!complete)$("later").open=false;
+  $("save").disabled=!complete;
+  const people=[...new Set(points.map(p=>p.person))];
+  let next=0;while(people.includes(nameFor(next)))next++;
+  $("who").replaceChildren(new Option("新球员 "+nameFor(next),nameFor(next)),...people.map(p=>new Option(p,p)));
+  $("partner").replaceChildren(new Option("仅记参与，未指认接触对象",""),...people.map(p=>new Option(p,p)));
+  $("list").replaceChildren(...points.map(p=>{const li=document.createElement("li");li.textContent=p.person+" · "+(p.role==="FIRST_CONTACT"?"首次接触":p.withPerson?"与 "+p.withPerson+" 接触":"参与争抢")+" · 源 PTS "+p.pts;return li}));
+  draw();
+}
+function show(i){
+  index=i;$("slider").value=i;$("frame").textContent=(i+1)+" / "+frames.length+" 帧";
+  v.pause();v.hidden=true;canvas.hidden=false;
+  const token=++serial,img=new Image();bitmap=null;ctx.clearRect(0,0,canvas.width,canvas.height);
+  img.onload=()=>{if(token===serial){bitmap=img;draw()}};
+  img.onerror=()=>{$("status").textContent="原帧未能打开，请重新载入本页。"};img.src=frames[i].file;
+}
+canvas.onclick=e=>{
+  if(!bitmap)return;
+  const n=first().length,isFirst=!uncertain&&n<2;
+  if(!isFirst&&!$("later").open){$("status").textContent="如需补记，请先展开「还有人参与」。";return}
+  if(isFirst&&index!==data.first){show(data.first);return}
+  const person=isFirst?nameFor(n):$("who").value,other=isFirst?"":$("partner").value;
+  if(person===other||points.some(p=>p.person===person&&p.pts===frames[index].pts)){
+    $("status").textContent="这名球员在此帧已标记，或接触对象与本人相同。";return}
+  const rect=canvas.getBoundingClientRect(),f=frames[index];
+  const x=Math.min(f.width-1,Math.max(0,Math.floor((e.clientX-rect.left)*f.width/rect.width)));
+  const y=Math.min(f.height-1,Math.max(0,Math.floor((e.clientY-rect.top)*f.height/rect.height)));
+  points.push({person,role:isFirst?"FIRST_CONTACT":"PARTICIPANT",pts:f.pts,x,y,...(other?{withPerson:other}:{})});
+  $("status").textContent="已暂存";update();keep();
+};
+$("unknown").onclick=()=>{uncertain=true;update();keep()};
+$("undo").onclick=()=>{
+  if(uncertain&&!points.some(p=>p.role==="PARTICIPANT"))uncertain=false;else points.pop();
+  update();show(!uncertain&&first().length<2?data.first:index);keep();
+};
+$("slider").oninput=()=>show(Number($("slider").value));$("anchor").onclick=()=>show(data.first);
+const [num,den]=data.identity.timeBase.split("/").map(Number),sec=p=>(p-data.origin)*num/den;
+v.src=data.source;
+$("play").onclick=async()=>{canvas.hidden=true;v.hidden=false;try{v.currentTime=sec(frames[0].pts);await v.play()}catch{show(index);$("status").textContent="原片播放失败，仍可查看原始帧。"}};
+v.ontimeupdate=()=>{if(!v.hidden&&v.currentTime>=sec(frames.at(-1).pts))show(data.first)};
+$("name").oninput=$("note").oninput=keep;
+$("save").onclick=()=>{
+ const reviewer=$("name").value.trim();if(!reviewer){$("name").focus();$("status").textContent="请填写实际操作人的标识。";return}
+ const out={schema:"framecall.contest-points.v1",identity:data.identity,reviewer,savedAt:new Date().toISOString(),
+   firstStatus:uncertain?"UNCERTAIN":"IDENTIFIED",points,note:$("note").value.trim()};
+ const url=URL.createObjectURL(new Blob([JSON.stringify(out,null,2)],{type:"application/json"}));
+ Object.assign(document.createElement("a"),{href:url,download:data.identity.matchId+"-争抢"+data.number+"-点人.json"}).click();
+ setTimeout(()=>URL.revokeObjectURL(url),1500);keep();$("status").textContent="已导出本段点人记录。";
+};
+update();show(data.first);
+</script></html>
