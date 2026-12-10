@@ -3,6 +3,9 @@
 <title>FRAMECALL · 争抢核对</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f2f5f2;color:#182f28;font:16px/1.5 system-ui,sans-serif}main{max-width:1260px;margin:auto;padding:clamp(16px,3vw,40px)}header,.row,.actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header{justify-content:space-between;border-bottom:1px solid #c6d3cb;padding-bottom:12px}.brand{font-weight:700;letter-spacing:.07em}h1{font-size:clamp(24px,3vw,36px);margin:.75em 0 .2em}h2{margin:0;font-size:17px}p{margin:.4em 0 1em;color:#425a50}button,input,textarea,select{font:inherit;max-width:100%}button,input,textarea,select{border:1px solid #94a79d;border-radius:5px;padding:8px 12px;background:white;color:inherit}button,summary{cursor:pointer}button.primary,.choices button[aria-pressed=true]{background:#155745;border-color:#155745;color:white}button:disabled{opacity:.55;cursor:default}:focus-visible{outline:3px solid #438975;outline-offset:3px}[hidden]{display:none!important}.setup{max-width:640px}.views{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:16px 0}.caption{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}.caption button{padding:3px 9px;font-size:14px}.screen{position:relative;background:#101712}.screen video{display:block;width:100%;aspect-ratio:16/9;object-fit:contain}.screen canvas{position:absolute;top:0;left:0;width:100%;pointer-events:none}.choices{margin-bottom:10px}.choices button{min-width:105px}label{display:block}textarea{width:100%;margin:4px 0;resize:vertical}.actions{margin:10px 0}.muted,summary{color:#425a50}details{margin-top:18px;border-top:1px solid #c6d3cb;padding-top:10px}details label{margin:8px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}#status{min-height:1.5em;color:#174a3c}@media(max-width:720px){.views{grid-template-columns:1fr}.choices{gap:6px}.choices button{min-width:0}}
+#strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:8px}
+#strip label{background:white;border:1px solid #b2c1b9;padding:6px;margin:0}#strip canvas{width:100%;display:block;background:#14251e}
+#strip label:has(:checked){outline:2px solid #155745}#strip button{font-size:13px;padding:3px 8px}
 </style>
 <main>
 <header><span class="brand">FRAMECALL · 裁判复核</span><span id="progress"></span></header>
@@ -12,16 +15,20 @@
 <form class="row" id="start"><label>裁判标识 <input id="reviewer" required autocomplete="off" placeholder="填写你的姓名或标识"></label><button class="primary" disabled>开始核对</button></form>
 </section>
 <section id="work" hidden>
-<h1>是同两个人的同一次争抢吗？</h1><div class="muted" id="position"></div>
+<h1>这对球员和已标接触是什么关系？</h1><div class="muted" id="position"></div>
+<label id="pairNav">查看本次争抢中的轨迹对 <select id="pair"></select></label>
 <div class="views">
-<div><div class="caption"><h2>① 已标的争抢</h2><button id="seekTruth">回到接触时刻</button></div><div class="screen"><video id="referenceVideo" controls playsinline></video></div></div>
+<div><div class="caption"><h2>① 已标的争抢</h2><span><button class="primary" id="context">播放已标争抢</button> <button id="seekTruth">看接触时刻</button></span></div><div class="screen"><video id="referenceVideo" controls playsinline></video></div></div>
 <div><div class="caption"><h2>② 电脑选的两人</h2><button id="seek">回到标记时刻</button></div><div class="screen"><video id="video" controls playsinline></video><canvas id="drawing"></canvas></div></div>
 </div>
 <label id="mediaPick" hidden><span id="part"></span> <input id="source" type="file" accept="video/*"></label>
+<details id="batch" hidden><summary>并排核对这对球员的多个画面</summary>
+<p>逐张看 A、B，勾选你确认判断相同的画面。需要看前后经过时点「看原片」。</p>
+<div id="strip"></div></details>
 <div class="row choices" role="group" aria-label="你的判断">
-<button data-value="SAME_PAIR_AND_CONTEST">相同</button><button data-value="DIFFERENT">不同</button><button data-value="MATCH_UNCERTAIN">看不清</button></div>
+<button data-value="SAME_PAIR_AND_CONTEST">原标双方的这次接触</button><button data-value="OTHER_CONTACT_IN_ATTACK">同次攻防中的另一处接触</button><button data-value="DIFFERENT">其他不对应</button><button data-value="MATCH_UNCERTAIN">看不清</button></div>
 <label>你看到了什么？<textarea id="notes" rows="1" placeholder="写一句判断依据"></textarea></label>
-<div class="actions"><button class="primary" id="save">保存，下一条</button><button id="prev">上一条</button><button id="export">导出进度</button></div>
+<div class="actions"><button class="primary" id="save">保存，下一条</button><button id="saveChecked" hidden></button><button id="share" hidden></button><button id="prev">上一条</button><button id="export">导出进度</button></div>
 </section>
 <p id="status" role="status"></p>
 <details id="more"><summary>已有进度与详细证据</summary>
@@ -38,6 +45,7 @@ const trackKey=(m,t)=>JSON.stringify([m,t]);
 const decisions=new Map(),noTracks=new Map(),media=new Map();
 const origins=new Map();
 let events=[],queue=[],mi=0,ei=0,choice="",reviewer="",storeKey="",signature="",inputs=[],uploadPart;
+let displayedEvent,contextEnd=null;
 const current=()=>events[mi]?.edges[ei];
 const buttons=[...document.querySelectorAll("[data-value]")];
 function selectChoice(v){
@@ -65,9 +73,41 @@ function persist(){
   try{localStorage.setItem(storeKey,JSON.stringify(payload()));return true}
   catch{say("浏览器无法保存进度，请立即点「导出进度」。");return false}
 }
+// IDs identify queue items. Sharing needs identical source evidence AND playback.
+function exactEvidence(edge){
+  const {proof,window}=edge;
+  if(!proof?.triggerRef || proof.pair?.length!==2 || proof.points?.length!==2 ||
+     !Object.hasOwn(proof,"support") || !Number.isInteger(proof.frameIndex) || !window?.start || !window?.end || !window.mediaRef)return null;
+  const {id,...playback}=window;
+  return JSON.stringify([edge.peak,proof,playback]);
+}
+function organize(event){
+  const pairs=new Map(),copies=new Map();
+  for(const [i,e] of event.edges.entries()){
+    const pair=e.proof?.pair;
+    const id=pair?.length===2?JSON.stringify([...pair].sort()):key(e);
+    if(!pairs.has(id))pairs.set(id,[]);
+    pairs.get(id).push(i);
+    const sig=exactEvidence(e);
+    if(sig){
+      if(!copies.has(sig))copies.set(sig,[]);
+      copies.get(sig).push(e);
+    }
+  }
+  event.pairs=[...pairs.values()];
+  for(const indices of event.pairs)indices.sort((a,b)=>event.edges[a].peak.sourcePts-event.edges[b].peak.sourcePts);
+  event.copies=copies;
+}
+function sharedPending(e){
+  if(!e||decisions.has(key(e)))return [];
+  return (events[mi].copies.get(exactEvidence(e))??[]).filter(row=>!decisions.has(key(row)));
+}
 function updateCount(){$("progress").textContent=reviewer?"已保存 "+decisions.size+" / "+queue.length:""}
-function showNext(){
-  const next=queue.find(q=>!decisions.has(key(q.edge)));
+function showNext(stayInContest=false){
+  const pending=q=>!decisions.has(key(q.edge));
+  const group=stayInContest && events[mi].pairs.find(indices=>indices.includes(ei));
+  const next=(group && queue.find(q=>q.mi===mi && group.includes(q.ei) && pending(q))) ||
+    (stayInContest && queue.find(q=>q.mi===mi && pending(q))) || queue.find(pending);
   if(next){mi=next.mi;ei=next.ei}
   render();
   if(!next)say("本组判断已全部保存。请导出进度。");
@@ -90,23 +130,27 @@ async function load(bundle,files={}){
   for(const [part,url] of Object.entries(files))media.set(part,url);
   events=bundle.matches.flatMap(match=>match.truth.filter(t=>t.visibility==="VISIBLE_CONTACT").map(truth=>({match,truth,
     edges:match.evidence.filter(e=>e.truthId===truth.id).map(e=>({...e,matchId:match.matchId}))})));
-  queue=events.flatMap((event,mi)=>event.edges.map((edge,ei)=>({edge,mi,ei})));
+  events.forEach(organize);
+  queue=events.flatMap((event,mi)=>event.pairs.flat().map(ei=>({edge:event.edges[ei],mi,ei})));
   $("truth").replaceChildren(...events.map((_,i)=>new Option("争抢 "+(i+1),i)));
   $("intro").textContent=events.length?"先填一次裁判标识。打开后，两段画面会自动定位到要核对的时刻。":"这份材料没有可见接触事件。";
   $("start").querySelector("button").disabled=!events.length;
+}
+function drawMarkers(canvas,ctx,e){
+  (e.proof?.points??[]).forEach(([x,y],i)=>{
+    ctx.strokeStyle="#10241e";ctx.lineWidth=10;ctx.beginPath();ctx.arc(x,y,16,0,2*Math.PI);ctx.stroke();
+    ctx.strokeStyle="#5fffd1";ctx.lineWidth=5;ctx.stroke();ctx.font="bold 34px sans-serif";
+    const label=i===0?"A":"B";
+    const lx=i===0?Math.max(2,x-48):Math.min(canvas.width-36,x+23),ly=Math.max(40,y-14);
+    ctx.strokeStyle="#142a21";ctx.lineWidth=6;ctx.strokeText(label,lx,ly);ctx.fillStyle="white";ctx.fillText(label,lx,ly);
+  });
 }
 function paint(){
   const v=$("video"),c=$("drawing"),e=current(),target=inputs[1];
   c.width=v.videoWidth;c.height=v.videoHeight;
   if(!e||!target?.url||!Number.isFinite(target.time)||v.seeking||!v.paused||Math.abs(v.currentTime-target.time)>.04)return;
   const ctx=c.getContext("2d");
-  (e.proof?.points??[]).forEach(([x,y],i)=>{
-    ctx.strokeStyle="#10241e";ctx.lineWidth=10;ctx.beginPath();ctx.arc(x,y,16,0,2*Math.PI);ctx.stroke();
-    ctx.strokeStyle="#5fffd1";ctx.lineWidth=5;ctx.stroke();ctx.font="bold 34px sans-serif";
-    const label=i===0?"A":"B";
-    const lx=i===0?Math.max(2,x-48):Math.min(c.width-36,x+23),ly=Math.max(40,y-14);
-    ctx.strokeStyle="#142a21";ctx.lineWidth=6;ctx.strokeText(label,lx,ly);ctx.fillStyle="white";ctx.fillText(label,lx,ly);
-  });
+  drawMarkers(c,ctx,e);
 }
 function locate(i){
   const v=i?$("video"):$("referenceVideo"),target=inputs[i];
@@ -121,13 +165,80 @@ function mediaPicker(){
   $("mediaPick").hidden=!missing;
   if(missing)$("part").textContent="选择 "+missing.partId+" 的原片";
 }
+let stripGroup,stripSource,stripEpoch=0;
+const checked=new Set();
+function updateChecked(){
+  $("saveChecked").hidden=!checked.size;
+  $("saveChecked").textContent="为勾选的 "+checked.size+" 个候选保存判断";
+  $("save").hidden=checked.size>0;
+  $("share").hidden=checked.size>0 || sharedPending(current()).length<2;
+}
+function resetStrip(){
+  stripEpoch++;
+  checked.clear();
+  if(stripSource){stripSource.removeAttribute("src");stripSource.load();stripSource=null}
+  $("strip").replaceChildren();
+  updateChecked();
+}
+async function buildStrip(){
+  resetStrip();
+  if(!$("batch").open||!stripGroup?.length)return;
+  const epoch=stripEpoch,event=events[mi];
+  const source=document.createElement("video");
+  source.preload="auto";source.muted=true;stripSource=source;
+  try{
+    for(const j of stripGroup){
+      const e=event.edges[j],seg=event.match.segments.find(s=>s.segmentId===e.peak.segmentId);
+      const origin=seg.mediaStartPts??origins.get(seg.partId),url=media.get(seg.partId);
+      const [num,den]=seg.timeBase.split("/").map(Number);
+      if(!url||origin==null)throw Error("载入原片和时间索引后再展开并排核对。");
+      const time=(e.peak.sourcePts-origin)*num/den;
+      if(source.getAttribute("src")!==url){
+        await new Promise((ok,fail)=>{source.onloadedmetadata=ok;source.onerror=fail;source.src=url});
+      }
+      if(epoch!==stripEpoch)return;
+      await new Promise((ok,fail)=>{source.onseeked=ok;source.onerror=fail;source.currentTime=time});
+      if(epoch!==stripEpoch)return;
+      const card=document.createElement("label"),canvas=document.createElement("canvas");
+      const scale=Math.min(1,640/source.videoWidth);
+      canvas.width=Math.round(source.videoWidth*scale);canvas.height=Math.round(source.videoHeight*scale);
+      const ctx=canvas.getContext("2d");ctx.scale(scale,scale);ctx.drawImage(source,0,0);
+      drawMarkers({width:source.videoWidth},ctx,e);
+      const box=document.createElement("input");box.type="checkbox";
+      box.disabled=decisions.has(key(e)) || e.proof?.points?.length!==2;
+      box.onchange=()=>{if(box.checked)checked.add(e);else checked.delete(e);updateChecked()};
+      const open=document.createElement("button");open.type="button";open.textContent="看原片";
+      open.onclick=ev=>{ev.preventDefault();ei=j;render();locate(1)};
+      card.append(canvas,box,"候选 "+(j+1)+" · "+time.toFixed(2)+" 秒 ",open);
+      $("strip").append(card);
+    }
+  }catch{if(epoch===stripEpoch)say("部分候选画面无法载入，请用双画面逐条核对。")}
+}
+$("batch").ontoggle=buildStrip;
 function render(){
   const {match,truth,edges}=events[mi],e=current();
   $("truth").value=mi;
   $("edge").replaceChildren(...edges.map((r,i)=>new Option((i+1)+" · "+r.method+" · "+r.predictionId,i)));
   $("edge").value=ei;
-  $("position").textContent="争抢 "+(mi+1)+" / "+events.length+"　·　"+(e?"当前候选 "+(ei+1)+" / "+edges.length:"没有时间合格的候选");
+  const event=events[mi],groupIndex=event.pairs.findIndex(indices=>indices.includes(ei));
+  const group=event.pairs[groupIndex]??[];
+  $("pairNav").hidden=!group.length;
+  $("pair").replaceChildren(...event.pairs.map((indices,i)=>{
+    const pending=indices.filter(j=>!decisions.has(key(edges[j]))).length;
+    return new Option("第 "+(i+1)+" 对 · "+pending+" 条待核",i);
+  }));
+  $("pair").value=groupIndex;
+  $("position").textContent="争抢 "+(mi+1)+" / "+events.length+"　·　"+(e?"共 "+event.pairs.length+" 组轨迹，本组第 "+(group.indexOf(ei)+1)+" / "+group.length+" 条候选":"没有时间合格的候选");
+  const groupChanged=stripGroup!==group;
+  stripGroup=group;
+  $("batch").hidden=group.length<2;
+  if(groupChanged){resetStrip();$("batch").open=false}
+  const copies=sharedPending(e);
+  $("share").hidden=copies.length<2;
+  $("share").textContent="同一证据，确认并保存 "+copies.length+" 条";
+
   $("proof").textContent=JSON.stringify({人工首次接触:truth.firstContact,本条候选:e??null,无有效轨迹记录:noTracks.get(trackKey(match.matchId,truth.id))??null},null,2);
+  const previousReference=inputs[0];
   inputs=[truth.firstContact,e?.peak].map(p=>{
     if(!p)return null;
     const s=match.segments.find(s=>s.segmentId===p.segmentId);
@@ -135,7 +246,14 @@ function render(){
     const origin=s.mediaStartPts??origins.get(s.partId);
     return {partId:s.partId,time:origin==null?null:(p.sourcePts-origin)*n/d,url:media.get(s.partId)};
   });
+  const sameReference=displayedEvent===event && previousReference?.time===inputs[0]?.time &&
+    $("referenceVideo").getAttribute("src")===inputs[0]?.url;
+  if(!sameReference)contextEnd=null;
+  displayedEvent=event;
+  $("context").disabled=!(truth.start && truth.end && inputs[0]?.url && Number.isFinite(inputs[0].time) &&
+    [truth.start,truth.end].every(p=>p.segmentId===truth.firstContact.segmentId && p.partId===truth.firstContact.partId));
   for(const [i,v] of [$("referenceVideo"),$("video")].entries()){
+    if(i===0&&sameReference)continue;
     if(!inputs[i]?.url){v.removeAttribute("src");v.load()}
     locate(i);
   }
@@ -144,29 +262,63 @@ function render(){
   $("originPick").hidden=!missingOrigin;
   if(missingOrigin){$("more").open=true;$("origin").dataset.part=missingOrigin.partId;$("origin").value=""}
   const saved=e&&decisions.get(key(e));
-  selectChoice(saved?.decision??"");$("notes").value=saved?.notes??"";
-  $("save").disabled=!e;$("prev").disabled=mi===0&&ei===0;
-  updateCount();
+  selectChoice(saved?.contextRelation??saved?.decision??"");$("notes").value=saved?.notes??"";
+  $("save").disabled=!e;$("prev").disabled=queue.findIndex(q=>q.mi===mi&&q.ei===ei)<=0;
+  updateCount();updateChecked();
 }
 for(const [i,v] of [$("referenceVideo"),$("video")].entries()){
   v.onloadedmetadata=()=>locate(i);
   v.onerror=()=>{if(inputs[i]?.url){inputs[i].error=true;mediaPicker();say("这段原片无法打开，请选择对应视频。")}};
 }
 $("video").onseeked=$("video").onplay=$("video").onpause=$("video").ontimeupdate=paint;
-$("seekTruth").onclick=()=>locate(0);$("seek").onclick=()=>locate(1);
+$("context").onclick=async()=>{
+  const truth=events[mi].truth,v=$("referenceVideo"),seg=events[mi].match.segments.find(s=>s.segmentId===truth.start.segmentId);
+  const origin=seg.mediaStartPts??origins.get(seg.partId),[n,d]=seg.timeBase.split("/").map(Number);
+  if(v.readyState<1||origin==null){say("请等原片载入后再播放。");return}
+  v.currentTime=(truth.start.sourcePts-origin)*n/d;
+  contextEnd=(truth.end.sourcePts-origin)*n/d;
+  try{await v.play()}catch{contextEnd=null;say("原片未能播放，请重新选择视频。")}
+};
+$("referenceVideo").ontimeupdate=()=>{
+  const v=$("referenceVideo");
+  if(contextEnd!==null&&!v.seeking&&v.currentTime>=contextEnd){contextEnd=null;v.pause()}
+};
+$("pair").onchange=()=>{
+  const indices=events[mi].pairs[Number($("pair").value)];
+  ei=indices.find(i=>!decisions.has(key(events[mi].edges[i])))??indices[0];
+  say("");render();
+};
+$("seekTruth").onclick=()=>{contextEnd=null;locate(0)};$("seek").onclick=()=>locate(1);
 $("origin").onchange=()=>{if(value("origin")&&Number.isSafeInteger(Number(value("origin")))){origins.set($("origin").dataset.part,Number(value("origin")));render()}};
 $("source").onchange=({target})=>{if(uploadPart&&target.files[0]){media.set(uploadPart,URL.createObjectURL(target.files[0]));render();target.value=""}};
 $("start").onsubmit=e=>{e.preventDefault();if(value("reviewer"))begin(value("reviewer"))};
 $("truth").onchange=()=>{mi=Number($("truth").value);ei=0;say("");render()};
 $("edge").onchange=()=>{ei=Number($("edge").value);say("");render()};
-$("prev").onclick=()=>{if(ei>0)ei--;else if(mi>0){mi--;ei=Math.max(0,events[mi].edges.length-1)}say("");render()};
-$("save").onclick=()=>{
+$("prev").onclick=()=>{
+  const pos=queue.findIndex(q=>q.mi===mi&&q.ei===ei),prev=queue[pos-1];
+  if(prev){mi=prev.mi;ei=prev.ei;say("");render()}
+};
+function saveChoice(mode){
   const e=current(),notes=value("notes");
   if(!e||!choice||!notes){say("请选择判断，再写一句你看到的依据。");return}
   if(inputs.some(t=>!t?.url||t.error||!Number.isFinite(t.time))||[$("referenceVideo"),$("video")].some(v=>v.readyState<2)){say("请等两段原片载入后再保存。");return}
-  decisions.set(key(e),{matchId:e.matchId,truthId:e.truthId,method:e.method,predictionId:e.predictionId,reviewer,decision:choice,notes,reviewedAt:new Date().toISOString()});
-  if(persist()){say("本条已保存。");showNext()}else updateCount();
-};
+  const rows=mode==="checked"?[...checked].filter(row=>!decisions.has(key(row))):mode==="share"?sharedPending(e):[e];
+  if(!rows.length)return;
+  const decision=choice==="OTHER_CONTACT_IN_ATTACK"?"DIFFERENT":choice;
+  const reviewedAt=new Date().toISOString();
+  for(const row of rows){
+    const result={matchId:row.matchId,truthId:row.truthId,method:row.method,predictionId:row.predictionId,reviewer,decision,notes,reviewedAt};
+    if(choice==="OTHER_CONTACT_IN_ATTACK")result.contextRelation=choice;
+    if(mode==="checked")result.reviewMode="INDIVIDUALLY_CHECKED_FRAMES";
+    if(mode==="share")result.sharedEvidenceFrom={method:e.method,predictionId:e.predictionId,triggerRef:e.proof.triggerRef};
+    decisions.set(key(row),result);
+  }
+  if($("batch").open){resetStrip();$("batch").open=false}
+  if(persist()){say("已保存 "+rows.length+" 条判断。");showNext(true)}else updateCount();
+}
+$("save").onclick=()=>saveChoice("single");
+$("share").onclick=()=>saveChoice("share");
+$("saveChecked").onclick=()=>saveChoice("checked");
 $("noTrack").onclick=()=>{
   const {match,truth}=events[mi],notes=value("notes");
   if(!notes){say("请填写判断没有有效轨迹的依据。");return}
