@@ -1,160 +1,200 @@
 <!doctype html>
-<html lang="zh-CN">
-<meta charset="utf-8">
-<title>CONTACT 争抢主体核对</title>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FRAMECALL · 争抢核对</title>
 <style>
-body { max-width: 920px; margin: 20px auto; font: 16px system-ui; }
-label { display: block; margin: 8px 0; }
-#picture { position: relative; max-width: 800px; }
-video, canvas { display: block; width: 100%; }
-canvas { position: absolute; top: 0; pointer-events: none; }
-textarea { width: 100%; box-sizing: border-box; }
-pre { white-space: pre-wrap; }
+*{box-sizing:border-box}body{margin:0;background:#f2f5f2;color:#182f28;font:16px/1.5 system-ui,sans-serif}main{max-width:1260px;margin:auto;padding:clamp(16px,3vw,40px)}header,.row,.actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header{justify-content:space-between;border-bottom:1px solid #c6d3cb;padding-bottom:12px}.brand{font-weight:700;letter-spacing:.07em}h1{font-size:clamp(24px,3vw,36px);margin:.75em 0 .2em}h2{margin:0;font-size:17px}p{margin:.4em 0 1em;color:#425a50}button,input,textarea,select{font:inherit;max-width:100%}button,input,textarea,select{border:1px solid #94a79d;border-radius:5px;padding:8px 12px;background:white;color:inherit}button,summary{cursor:pointer}button.primary,.choices button[aria-pressed=true]{background:#155745;border-color:#155745;color:white}button:disabled{opacity:.55;cursor:default}:focus-visible{outline:3px solid #438975;outline-offset:3px}[hidden]{display:none!important}.setup{max-width:640px}.views{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:16px 0}.caption{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}.caption button{padding:3px 9px;font-size:14px}.screen{position:relative;background:#101712}.screen video{display:block;width:100%;aspect-ratio:16/9;object-fit:contain}.screen canvas{position:absolute;top:0;left:0;width:100%;pointer-events:none}.choices{margin-bottom:10px}.choices button{min-width:105px}label{display:block}textarea{width:100%;margin:4px 0;resize:vertical}.actions{margin:10px 0}.muted,summary{color:#425a50}details{margin-top:18px;border-top:1px solid #c6d3cb;padding-top:10px}details label{margin:8px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}#status{min-height:1.5em;color:#174a3c}@media(max-width:720px){.views{grid-template-columns:1fr}.choices{gap:6px}.choices button{min-width:0}}
 </style>
-<h1>按人工争抢核对候选主体</h1>
-<label>核对材料 JSON <input id="bundle" type="file" accept=".json"></label>
-<label>载入本人工复核进度 <input id="resume" type="file" accept=".json"></label>
-<label>场次与人工事件 <select id="truth"></select></label>
-<label>方法与候选 <select id="edge"></select></label>
-<p id="part"></p>
-<label>选择对应物理部件的原片 <input id="source" type="file" accept="video/*"></label>
-<label>原片首帧 PTS <input id="origin" type="number" step="1"></label>
-<button id="seek">定位候选原始峰值</button>
-<button id="seekTruth">定位人工首次接触</button>
-<label><input id="overlay" type="checkbox"> 在候选峰值显示缓存中的 Track ID 和位置</label>
-<div id="picture"><video id="video" controls></video><canvas id="drawing"></canvas></div>
-<pre id="proof"></pre>
-<label>裁判标识 <input id="reviewer"></label>
-<label>判断 <select id="decision">
-  <option value="">未核查</option>
-  <option value="SAME_PAIR_AND_CONTEST">双方及同次争抢一致</option>
-  <option value="DIFFERENT">主体或争抢不同</option>
-  <option value="MATCH_UNCERTAIN">已核查但存疑</option>
-</select></label>
-<label>复核依据及轨迹有效范围 <textarea id="notes" rows="3"
- placeholder="记录真正参与的 Track ID、有效时间与换号前后。没有有效轨迹时记录 NO_VALID_TRACK 和依据。"></textarea></label>
-<button id="save">保存本条判断</button>
-<button id="noTrack">记录此人工事件无有效轨迹</button>
-<button id="export">导出复核进度 JSON</button>
+<main>
+<header><span class="brand">FRAMECALL · 裁判复核</span><span id="progress"></span></header>
+<section class="setup" id="setup">
+<h1>核对争抢双方</h1><p id="intro">正在准备比赛画面…</p>
+<label id="pick" hidden>请选择核对材料 JSON <input id="bundle" type="file" accept=".json"></label>
+<form class="row" id="start"><label>裁判标识 <input id="reviewer" required autocomplete="off" placeholder="填写你的姓名或标识"></label><button class="primary" disabled>开始核对</button></form>
+</section>
+<section id="work" hidden>
+<h1>是同两个人的同一次争抢吗？</h1><div class="muted" id="position"></div>
+<div class="views">
+<div><div class="caption"><h2>① 已标的争抢</h2><button id="seekTruth">回到接触时刻</button></div><div class="screen"><video id="referenceVideo" controls playsinline></video></div></div>
+<div><div class="caption"><h2>② 电脑选的两人</h2><button id="seek">回到标记时刻</button></div><div class="screen"><video id="video" controls playsinline></video><canvas id="drawing"></canvas></div></div>
+</div>
+<label id="mediaPick" hidden><span id="part"></span> <input id="source" type="file" accept="video/*"></label>
+<div class="row choices" role="group" aria-label="你的判断">
+<button data-value="SAME_PAIR_AND_CONTEST">相同</button><button data-value="DIFFERENT">不同</button><button data-value="MATCH_UNCERTAIN">看不清</button></div>
+<label>你看到了什么？<textarea id="notes" rows="1" placeholder="写一句判断依据"></textarea></label>
+<div class="actions"><button class="primary" id="save">保存，下一条</button><button id="prev">上一条</button><button id="export">导出进度</button></div>
+</section>
 <p id="status" role="status"></p>
+<details id="more"><summary>已有进度与详细证据</summary>
+<label>载入上次导出的进度 <input id="resume" type="file" accept=".json"></label>
+<div id="tools" hidden><label>跳到争抢 <select id="truth"></select></label><label>对应候选 <select id="edge"></select></label>
+<label id="originPick" hidden>此部件缺少原片首帧 PTS，请按源索引填写 <input id="origin" type="number" step="1"></label><button id="noTrack">记录这次争抢无有效轨迹</button><pre id="proof"></pre></div>
+</details></main>
 <script type="module">
-const $ = id => document.getElementById(id);
-const video = $("video"), canvas = $("drawing");
-const decisions = new Map();
-const noTracks = new Map();
-let events = [], edges = [], selected, focus, segment, mediaUrl, mediaPart;
-const key = item => JSON.stringify([item.matchId, item.method, item.truthId, item.predictionId]);
-const options = (id, rows) => $(id).replaceChildren(...rows.map((row, i) => new Option(row, i)));
-const fileJson = async el => JSON.parse(await el.files[0].text());
-const seconds = point => {
-  const [n, d] = segment.timeBase.split("/").map(Number);
-  return (point.sourcePts - Number($("origin").value)) * n / d;
-};
-function paint() {
-  canvas.width = video.videoWidth;
-  canvas.height = video.videoHeight;
-  if (!$("overlay").checked || !segment || !selected || focus !== selected.peak ||
-      mediaPart !== selected.peak.partId || !video.paused ||
-      $("origin").value === "" || Math.abs(video.currentTime - seconds(selected.peak)) > 0.04) return;
-  const ctx = canvas.getContext("2d");
-  ctx.fillStyle = "#00ffdf";
-  ctx.font = "bold 22px sans-serif";
-  selected.proof?.points?.forEach(([x, y], i) => {
-    ctx.fillRect(x - 3, y - 3, 6, 6);
-    ctx.fillText(selected.proof.pair[i].split(":").at(-1), x + 6, y - 5);
+const $=id=>document.getElementById(id);
+const value=id=>$(id).value.trim();
+const say=text=>{$("status").textContent=text};
+const key=e=>JSON.stringify([e.matchId,e.method,e.truthId,e.predictionId]);
+const trackKey=(m,t)=>JSON.stringify([m,t]);
+const decisions=new Map(),noTracks=new Map(),media=new Map();
+const origins=new Map();
+let events=[],queue=[],mi=0,ei=0,choice="",reviewer="",storeKey="",signature="",inputs=[],uploadPart;
+const current=()=>events[mi]?.edges[ei];
+const buttons=[...document.querySelectorAll("[data-value]")];
+function selectChoice(v){
+  choice=v;
+  for(const b of buttons)b.setAttribute("aria-pressed",String(b.dataset.value===v));
+}
+buttons.forEach(b=>b.onclick=()=>selectChoice(b.dataset.value));
+const payload=()=>({reviewer,rows:[...decisions.values()],noValidTrack:[...noTracks.values()]});
+function restore(data){
+  const allowed=new Set(queue.map(q=>key(q.edge)));
+  const truths=new Set(events.map(e=>trackKey(e.match.matchId,e.truth.id)));
+  if(!Array.isArray(data.rows)||data.rows.some(e=>!allowed.has(key(e)))||
+     (data.noValidTrack??[]).some(e=>!truths.has(trackKey(e.matchId,e.truthId))))throw Error("进度与这份比赛材料不对应");
+  if(data.reviewer!==reviewer)throw Error("请使用原进度中的裁判标识");
+  for(const row of data.rows){
+    const old=decisions.get(key(row));
+    if(!old||String(row.reviewedAt)>=String(old.reviewedAt))decisions.set(key(row),row);
+  }
+  for(const row of data.noValidTrack??[]){
+    const k=trackKey(row.matchId,row.truthId),old=noTracks.get(k);
+    if(!old||String(row.reviewedAt)>=String(old.reviewedAt))noTracks.set(k,row);
+  }
+}
+function persist(){
+  try{localStorage.setItem(storeKey,JSON.stringify(payload()));return true}
+  catch{say("浏览器无法保存进度，请立即点「导出进度」。");return false}
+}
+function updateCount(){$("progress").textContent=reviewer?"已保存 "+decisions.size+" / "+queue.length:""}
+function showNext(){
+  const next=queue.find(q=>!decisions.has(key(q.edge)));
+  if(next){mi=next.mi;ei=next.ei}
+  render();
+  if(!next)say("本组判断已全部保存。请导出进度。");
+}
+function begin(name){
+  if(!reviewer){
+    reviewer=name;
+    storeKey="framecall.contact."+signature+"."+reviewer;
+    let saved;
+    try{saved=localStorage.getItem(storeKey)}catch{}
+    if(saved)restore(JSON.parse(saved));
+  }
+  $("setup").hidden=true;$("work").hidden=false;$("tools").hidden=false;
+  showNext();
+}
+async function load(bundle,files={}){
+  const bytes=new TextEncoder().encode(JSON.stringify(bundle));
+  const hash=await crypto.subtle.digest("SHA-256",bytes);
+  signature=Array.from(new Uint8Array(hash),x=>x.toString(16).padStart(2,"0")).join("");
+  for(const [part,url] of Object.entries(files))media.set(part,url);
+  events=bundle.matches.flatMap(match=>match.truth.filter(t=>t.visibility==="VISIBLE_CONTACT").map(truth=>({match,truth,
+    edges:match.evidence.filter(e=>e.truthId===truth.id).map(e=>({...e,matchId:match.matchId}))})));
+  queue=events.flatMap((event,mi)=>event.edges.map((edge,ei)=>({edge,mi,ei})));
+  $("truth").replaceChildren(...events.map((_,i)=>new Option("争抢 "+(i+1),i)));
+  $("intro").textContent=events.length?"先填一次裁判标识。打开后，两段画面会自动定位到要核对的时刻。":"这份材料没有可见接触事件。";
+  $("start").querySelector("button").disabled=!events.length;
+}
+function paint(){
+  const v=$("video"),c=$("drawing"),e=current(),target=inputs[1];
+  c.width=v.videoWidth;c.height=v.videoHeight;
+  if(!e||!target?.url||!Number.isFinite(target.time)||v.seeking||!v.paused||Math.abs(v.currentTime-target.time)>.04)return;
+  const ctx=c.getContext("2d");
+  (e.proof?.points??[]).forEach(([x,y],i)=>{
+    ctx.strokeStyle="#10241e";ctx.lineWidth=10;ctx.beginPath();ctx.arc(x,y,16,0,2*Math.PI);ctx.stroke();
+    ctx.strokeStyle="#5fffd1";ctx.lineWidth=5;ctx.stroke();ctx.font="bold 34px sans-serif";
+    const label=i===0?"A":"B";
+    const lx=i===0?Math.max(2,x-48):Math.min(c.width-36,x+23),ly=Math.max(40,y-14);
+    ctx.strokeStyle="#142a21";ctx.lineWidth=6;ctx.strokeText(label,lx,ly);ctx.fillStyle="white";ctx.fillText(label,lx,ly);
   });
 }
-function focusOn(point) {
-  const { match } = events[$("truth").value];
-  const next = match.segments.find(s => s.segmentId === point?.segmentId);
-  if (segment?.partId !== next?.partId) $("origin").value = next?.mediaStartPts ?? "";
-  segment = next;
-  focus = point;
-  $("part").textContent = segment ? `原片部件 ${segment.partId}` : "";
+function locate(i){
+  const v=i?$("video"):$("referenceVideo"),target=inputs[i];
+  v.pause();
+  if(!target?.url)return;
+  if(v.getAttribute("src")!==target.url){v.src=target.url}
+  else if(v.readyState>=1 && Number.isFinite(target.time)){v.currentTime=target.time}
 }
-function showEdge() {
-  const { truth } = events[$("truth").value];
-  selected = edges[$("edge").value];
-  focusOn(selected?.peak ?? truth.firstContact);
-  $("proof").textContent = selected ? JSON.stringify({
-    人工首次接触: events[$("truth").value].truth.firstContact,
-    原始峰值: selected.peak, 时差毫秒: selected.errorMs, 回看片段: selected.window,
-    触发证据: selected.proof
-  }, null, 2) : "此事件没有时间合格候选";
-  const saved = selected && decisions.get(key(selected));
-  $("decision").value = saved?.decision ?? "";
-  $("notes").value = saved?.notes ?? "";
-  paint();
+function mediaPicker(){
+  const missing=inputs.find(t=>t&&(!t.url||t.error));
+  uploadPart=missing?.partId;
+  $("mediaPick").hidden=!missing;
+  if(missing)$("part").textContent="选择 "+missing.partId+" 的原片";
 }
-function showTruth() {
-  const { match, truth } = events[$("truth").value];
-  edges = match.evidence.filter(row => row.truthId === truth.id).map(row => ({ matchId: match.matchId, ...row }));
-  options("edge", edges.map(row => `${row.method} · ${row.predictionId}`));
-  showEdge();
-}
-$("bundle").onchange = async e => {
-  const bundle = await fileJson(e.target);
-  events = bundle.matches.flatMap(match => match.truth.filter(t => t.visibility === "VISIBLE_CONTACT").map(truth => ({match, truth})));
-  options("truth", events.map(({match,truth}) => `${match.matchId} · ${truth.id}`));
-  if (events.length) showTruth();
-};
-$("resume").onchange = async e => {
-  const data = await fileJson(e.target);
-  $("reviewer").value = data.reviewer;
-  data.rows.forEach(row => decisions.set(key(row), row));
-  for (const row of data.noValidTrack ?? []) noTracks.set(JSON.stringify([row.matchId, row.truthId]), row);
-  if (events.length) showTruth();
-};
-$("source").onchange = ({target}) => {
-  if (!segment || !target.files.length) return;
-  if (mediaUrl) URL.revokeObjectURL(mediaUrl);
-  mediaPart = segment.partId;
-  video.src = mediaUrl = URL.createObjectURL(target.files[0]);
-};
-function seek(point) {
-  if (!point) return;
-  focusOn(point);
-  if (!segment || mediaPart !== segment.partId || $("origin").value === "") {
-    $("status").textContent = "请载入对应原片并填写原片首帧 PTS";
-    return;
+function render(){
+  const {match,truth,edges}=events[mi],e=current();
+  $("truth").value=mi;
+  $("edge").replaceChildren(...edges.map((r,i)=>new Option((i+1)+" · "+r.method+" · "+r.predictionId,i)));
+  $("edge").value=ei;
+  $("position").textContent="争抢 "+(mi+1)+" / "+events.length+"　·　"+(e?"当前候选 "+(ei+1)+" / "+edges.length:"没有时间合格的候选");
+  $("proof").textContent=JSON.stringify({人工首次接触:truth.firstContact,本条候选:e??null,无有效轨迹记录:noTracks.get(trackKey(match.matchId,truth.id))??null},null,2);
+  inputs=[truth.firstContact,e?.peak].map(p=>{
+    if(!p)return null;
+    const s=match.segments.find(s=>s.segmentId===p.segmentId);
+    const [n,d]=s.timeBase.split("/").map(Number);
+    const origin=s.mediaStartPts??origins.get(s.partId);
+    return {partId:s.partId,time:origin==null?null:(p.sourcePts-origin)*n/d,url:media.get(s.partId)};
+  });
+  for(const [i,v] of [$("referenceVideo"),$("video")].entries()){
+    if(!inputs[i]?.url){v.removeAttribute("src");v.load()}
+    locate(i);
   }
-  video.pause();
-  video.currentTime = seconds(point);
-  paint();
+  mediaPicker();paint();
+  const missingOrigin=inputs.find(t=>t&&t.time===null);
+  $("originPick").hidden=!missingOrigin;
+  if(missingOrigin){$("more").open=true;$("origin").dataset.part=missingOrigin.partId;$("origin").value=""}
+  const saved=e&&decisions.get(key(e));
+  selectChoice(saved?.decision??"");$("notes").value=saved?.notes??"";
+  $("save").disabled=!e;$("prev").disabled=mi===0&&ei===0;
+  updateCount();
 }
-$("seek").onclick = () => seek(selected?.peak);
-$("seekTruth").onclick = () => seek(events[$("truth").value]?.truth.firstContact);
-$("truth").onchange = showTruth;
-$("edge").onchange = showEdge;
-$("overlay").onchange = video.onseeked = video.onplay = video.onpause = paint;
-$("save").onclick = () => {
-  const reviewer = $("reviewer").value.trim(), decision = $("decision").value, notes = $("notes").value.trim();
-  if (!selected || !reviewer || !decision || !notes) {
-    $("status").textContent = "填写裁判标识、人工判断及依据后保存";
-    return;
+for(const [i,v] of [$("referenceVideo"),$("video")].entries()){
+  v.onloadedmetadata=()=>locate(i);
+  v.onerror=()=>{if(inputs[i]?.url){inputs[i].error=true;mediaPicker();say("这段原片无法打开，请选择对应视频。")}};
+}
+$("video").onseeked=$("video").onplay=$("video").onpause=$("video").ontimeupdate=paint;
+$("seekTruth").onclick=()=>locate(0);$("seek").onclick=()=>locate(1);
+$("origin").onchange=()=>{if(value("origin")&&Number.isSafeInteger(Number(value("origin")))){origins.set($("origin").dataset.part,Number(value("origin")));render()}};
+$("source").onchange=({target})=>{if(uploadPart&&target.files[0]){media.set(uploadPart,URL.createObjectURL(target.files[0]));render();target.value=""}};
+$("start").onsubmit=e=>{e.preventDefault();if(value("reviewer"))begin(value("reviewer"))};
+$("truth").onchange=()=>{mi=Number($("truth").value);ei=0;say("");render()};
+$("edge").onchange=()=>{ei=Number($("edge").value);say("");render()};
+$("prev").onclick=()=>{if(ei>0)ei--;else if(mi>0){mi--;ei=Math.max(0,events[mi].edges.length-1)}say("");render()};
+$("save").onclick=()=>{
+  const e=current(),notes=value("notes");
+  if(!e||!choice||!notes){say("请选择判断，再写一句你看到的依据。");return}
+  if(inputs.some(t=>!t?.url||t.error||!Number.isFinite(t.time))||[$("referenceVideo"),$("video")].some(v=>v.readyState<2)){say("请等两段原片载入后再保存。");return}
+  decisions.set(key(e),{matchId:e.matchId,truthId:e.truthId,method:e.method,predictionId:e.predictionId,reviewer,decision:choice,notes,reviewedAt:new Date().toISOString()});
+  if(persist()){say("本条已保存。");showNext()}else updateCount();
+};
+$("noTrack").onclick=()=>{
+  const {match,truth}=events[mi],notes=value("notes");
+  if(!notes){say("请填写判断没有有效轨迹的依据。");return}
+  noTracks.set(trackKey(match.matchId,truth.id),{matchId:match.matchId,truthId:truth.id,reviewer,notes,status:"NO_VALID_TRACK",reviewedAt:new Date().toISOString()});
+  if(persist())say("已记录此争抢无有效轨迹。");
+};
+$("bundle").onchange=async e=>{try{await load(JSON.parse(await e.target.files[0].text()))}catch{say("材料无法读取，请检查选中的 JSON。")}};
+$("resume").onchange=async e=>{try{
+  if(!events.length)throw Error("请先载入核对材料");
+  const data=JSON.parse(await e.target.files[0].text());
+  if(!data.reviewer?.trim())throw Error("旧进度缺少裁判标识");
+  if(!reviewer){
+    const allowed=new Set(queue.map(q=>key(q.edge)));
+    if(!Array.isArray(data.rows)||data.rows.some(row=>!allowed.has(key(row))))throw Error("进度与这份比赛材料不对应");
+    $("reviewer").value=data.reviewer;begin(data.reviewer)
   }
-  const { matchId, method, truthId, predictionId } = selected;
-  decisions.set(key(selected), { matchId, method, truthId, predictionId, reviewer, decision, notes,
-    reviewedAt: new Date().toISOString() });
-  $("status").textContent = `已保存 ${decisions.size} 条，请导出以保留进度`;
+  restore(data);if(persist()){say("已恢复进度。");showNext();$("more").open=false}
+}catch(err){say(err.message)}};
+$("export").onclick=()=>{
+  const blob=new Blob([JSON.stringify(payload(),null,2)],{type:"application/json"});
+  const href=URL.createObjectURL(blob);
+  Object.assign(document.createElement("a"),{href,download:"contact-review-progress.json"}).click();
+  setTimeout(()=>URL.revokeObjectURL(href),1500);
 };
-$("noTrack").onclick = () => {
-  const event = events[$("truth").value], notes = $("notes").value.trim(), reviewer = $("reviewer").value.trim();
-  if (!event || !notes || !reviewer) {
-    $("status").textContent = "请选择人工事件并填写裁判标识及无有效轨迹的依据";
-    return;
-  }
-  const matchId = event.match.matchId, truthId = event.truth.id;
-  noTracks.set(JSON.stringify([matchId, truthId]), { matchId, truthId, reviewer, notes, status: "NO_VALID_TRACK" });
-  $("status").textContent = "已记录无有效轨迹，请导出以保留进度";
-};
-$("export").onclick = () => {
-  const content = JSON.stringify({ reviewer: $("reviewer").value.trim(), rows: [...decisions.values()],
-    noValidTrack: [...noTracks.values()] }, null, 2);
-  const url = URL.createObjectURL(new Blob([content], {type: "application/json"}));
-  const link = Object.assign(document.createElement("a"), { href: url, download: "contact-review-progress.json" });
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-};
-</script>
-</html>
+function manual(){$("pick").hidden=false;$("intro").textContent="先选择核对材料，再填裁判标识开始。"}
+if(location.protocol==="file:"){
+  const script=document.createElement("script");script.src="../../storage/experiments/contact-review/session.js";
+  script.onload=()=>load(window.contactSession.bundle,window.contactSession.media).catch(manual);
+  script.onerror=manual;document.head.append(script);
+}else manual();
+</script></html>
