@@ -9,21 +9,21 @@
       <p class="login-intro">足球争议事件辅助复核平台。<br />用影像还原过程，让判断有据可循。</p>
       <el-form :model="form" label-position="top" @submit.prevent="submit">
         <el-form-item label="用户名">
-          <el-input v-model="form.username" />
+          <el-input v-model="form.username" autocomplete="username" />
         </el-form-item>
         <el-form-item label="密码">
-          <el-input v-model="form.password" type="password" show-password />
+          <el-input v-model="form.password" type="password" autocomplete="current-password" show-password />
         </el-form-item>
         <el-button type="primary" class="login-submit" :loading="loading" @click="submit">
-          <span>进入工作空间</span><small>ENTER</small>
+          <span>进入工作空间</span><span aria-hidden="true">→</span>
         </el-button>
       </el-form>
       <p class="login-hint">请使用管理员为你分配的账户登录。</p>
     </section>
     <section class="login-cover" :style="coverStyle" aria-label="刻界品牌封面">
-      <img src="/brand/cover.png" alt="悬浮的金属足球与黄绿色取景框" />
-      <div class="cover-top"><strong>FRAMECALL</strong><span>FOOTBALL REVIEW STUDIO</span></div>
-      <div class="cover-copy"><strong>EVERY FRAME.<br />A CLEARER CALL.</strong><span>看见关键时刻，厘清判断边界。</span></div>
+      <img src="/brand/cover.png" alt="悬浮的金属足球与橙色取景框" />
+      <div class="cover-top"><strong>FRAMECALL</strong><span>足球录像复核</span></div>
+      <div class="cover-copy"><strong>定格争议瞬间</strong><span>回看原片，核对接触过程。</span></div>
     </section>
   </div>
 </template>

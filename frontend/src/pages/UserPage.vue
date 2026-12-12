@@ -17,8 +17,12 @@
     <el-table :data="users" border>
       <el-table-column prop="username" label="用户名" />
       <el-table-column prop="displayName" label="姓名" />
-      <el-table-column prop="role" label="角色" width="120" />
-      <el-table-column prop="enabled" label="启用" width="90" />
+      <el-table-column label="角色" width="120">
+        <template #default="{ row }">{{ row.role === 'ADMIN' ? '管理员' : '裁判' }}</template>
+      </el-table-column>
+      <el-table-column label="账户状态" width="110">
+        <template #default="{ row }">{{ row.enabled ? '已启用' : '已停用' }}</template>
+      </el-table-column>
     </el-table>
   </section>
 </template>

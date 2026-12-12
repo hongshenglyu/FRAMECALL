@@ -1,6 +1,6 @@
 <template>
   <section class="annotation-workspace">
-    <el-alert title="历史annotation.v1工具：包含固定FPS及旧类型字段，不用于P5真实接触试标。请在工作台打开P5素材，使用原始接触标注。" type="warning" :closable="false" style="grid-column: 1 / -1" />
+    <el-alert title="此页沿用旧版事件分类，按每秒 25 帧标注。标注真实接触时，请在工作台打开试标素材。" type="warning" :closable="false" style="grid-column: 1 / -1" />
     <div class="panel annotation-video-panel">
       <div class="panel-title">视频标注工作台</div>
       <div class="annotation-source-row">
@@ -21,8 +21,8 @@
         <el-button :icon="Aim" @click="markKeyframe" :disabled="!videoSrc">关键帧</el-button>
         <el-button :icon="DArrowLeft" @click="markWindowStart" :disabled="!videoSrc">窗口起点</el-button>
         <el-button :icon="DArrowRight" @click="markWindowEnd" :disabled="!videoSrc">窗口终点</el-button>
-        <el-button :icon="RefreshLeft" @click="seekRelative(-1)" :disabled="!videoSrc">-1s</el-button>
-        <el-button :icon="RefreshRight" @click="seekRelative(1)" :disabled="!videoSrc">+1s</el-button>
+        <el-button :icon="RefreshLeft" @click="seekRelative(-1)" :disabled="!videoSrc">后退 1 秒</el-button>
+        <el-button :icon="RefreshRight" @click="seekRelative(1)" :disabled="!videoSrc">前进 1 秒</el-button>
       </div>
       <div class="annotation-time-grid">
         <div>
@@ -31,11 +31,11 @@
         </div>
         <div>
           <span>关键帧</span>
-          <strong>{{ form.timestampMs }} ms</strong>
+          <strong>{{ form.timestampMs }} 毫秒</strong>
         </div>
         <div>
           <span>窗口</span>
-          <strong>{{ form.windowStartMs }} - {{ form.windowEndMs }} ms</strong>
+          <strong>{{ form.windowStartMs }}–{{ form.windowEndMs }} 毫秒</strong>
         </div>
       </div>
     </div>
@@ -45,10 +45,10 @@
       <el-form :model="form" label-width="88px">
         <el-form-item label="数据划分">
           <el-select v-model="dataset.split">
-            <el-option label="train" value="train" />
-            <el-option label="val" value="val" />
-            <el-option label="test" value="test" />
-            <el-option label="demo" value="demo" />
+            <el-option label="训练集" value="train" />
+            <el-option label="验证集" value="val" />
+            <el-option label="测试集" value="test" />
+            <el-option label="演示集" value="demo" />
           </el-select>
         </el-form-item>
         <el-form-item label="事件类型">
@@ -59,19 +59,19 @@
         </el-form-item>
         <el-form-item label="风险等级">
           <el-select v-model="form.riskLevel">
-            <el-option label="HIGH" value="HIGH" />
-            <el-option label="MEDIUM" value="MEDIUM" />
-            <el-option label="LOW" value="LOW" />
-            <el-option label="UNCERTAIN" value="UNCERTAIN" />
+            <el-option label="高" value="HIGH" />
+            <el-option label="中" value="MEDIUM" />
+            <el-option label="低" value="LOW" />
+            <el-option label="待定" value="UNCERTAIN" />
           </el-select>
         </el-form-item>
-        <el-form-item label="涉事ID">
+        <el-form-item label="轨迹编号">
           <el-input v-model="form.involvedTrackIds" placeholder="7,12" />
         </el-form-item>
         <el-form-item label="原因码">
           <el-input v-model="form.reasonCode" placeholder="CONTACT_VISIBLE" />
         </el-form-item>
-        <el-form-item label="信心分">
+        <el-form-item label="置信度">
           <el-input-number v-model="form.confidence" :min="0" :max="1" :step="0.05" />
         </el-form-item>
         <el-form-item label="备注">
@@ -85,25 +85,29 @@
     </div>
 
     <div class="panel annotation-events-panel">
-      <div class="panel-title">当前样本事件</div>
+      <div class="panel-title">当前样本事件（时间单位为毫秒）</div>
       <el-table :data="events" border>
-        <el-table-column prop="eventType" label="类型" width="110" />
-        <el-table-column prop="label" label="结论" width="120" />
-        <el-table-column prop="timestampMs" label="关键帧(ms)" width="120" />
+        <el-table-column label="类型" width="110">
+          <template #default="{ row }">{{ eventNames[row.eventType] }}</template>
+        </el-table-column>
+        <el-table-column label="结论" width="120">
+          <template #default="{ row }">{{ decisionNames[row.label] }}</template>
+        </el-table-column>
+        <el-table-column prop="timestampMs" label="关键帧" width="120" />
         <el-table-column prop="windowStartMs" label="起点" width="100" />
         <el-table-column prop="windowEndMs" label="终点" width="100" />
-        <el-table-column prop="reasonCode" label="原因码" min-width="150" />
+        <el-table-column prop="decision.reasonCode" label="原因码" min-width="150" />
         <el-table-column label="操作" width="96">
           <template #default="{ $index }">
-            <el-button size="small" type="danger" :icon="Delete" @click="removeEvent($index)" />
+            <el-button size="small" type="danger" :icon="Delete" aria-label="删除事件" @click="removeEvent($index)" />
           </template>
         </el-table-column>
       </el-table>
       <div class="annotation-export-row">
-        <el-input v-model="dataset.datasetId" placeholder="datasetId" />
-        <el-input v-model="dataset.datasetName" placeholder="datasetName" />
+        <el-input v-model="dataset.datasetId" placeholder="数据集标识" aria-label="数据集标识" />
+        <el-input v-model="dataset.datasetName" placeholder="数据集名称" aria-label="数据集名称" />
         <el-button type="primary" :icon="Upload" @click="saveToBackend" :disabled="!canSave">保存标注</el-button>
-        <el-button :icon="Download" @click="downloadJson" :disabled="!canSave">下载JSON</el-button>
+        <el-button :icon="Download" @click="downloadJson" :disabled="!canSave">下载 JSON</el-button>
       </div>
     </div>
   </section>
@@ -138,8 +142,10 @@ const events = ref([])
 const saving = ref(false)
 let savedTaskId = null
 
-const eventTypes = ['FOUL', 'HANDBALL', 'OFFSIDE']
-const labels = ['CONFIRMED', 'REJECTED', 'UNCERTAIN']
+const eventNames = { FOUL: '犯规', HANDBALL: '手球', OFFSIDE: '越位' }
+const decisionNames = { CONFIRMED: '成立', REJECTED: '不成立', UNCERTAIN: '待定' }
+const eventTypes = Object.entries(eventNames).map(([value, label]) => ({ value, label }))
+const labels = Object.entries(decisionNames).map(([value, label]) => ({ value, label }))
 
 const canAddEvent = computed(() => Boolean(videoSrc.value && form.timestampMs >= 0 && form.windowEndMs > form.windowStartMs))
 const canSave = computed(() => Boolean(!saving.value && selectedSource.sampleId && events.value.length > 0))
@@ -383,7 +389,7 @@ function sampleIdFromName(name) {
 }
 
 function formatSeconds(value) {
-  return `${value.toFixed(2)} s`
+  return `${value.toFixed(2)} 秒`
 }
 
 function clearLocalObjectUrl() {

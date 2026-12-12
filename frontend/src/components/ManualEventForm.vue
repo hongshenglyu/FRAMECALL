@@ -9,11 +9,11 @@
           <el-option label="越位" value="OFFSIDE" />
         </el-select>
       </el-form-item>
-      <el-form-item label="时间(ms)">
+      <el-form-item label="时间（毫秒）">
         <el-input-number v-model="form.timestampMs" :min="0" />
       </el-form-item>
-      <el-form-item label="涉事ID">
-          <el-input v-model="trackText" placeholder="可留空" style="width: 120px" />
+      <el-form-item label="轨迹编号">
+          <el-input v-model="trackText" placeholder="用逗号分隔，可留空" style="width: 180px" />
       </el-form-item>
       <el-form-item label="备注">
         <el-input v-model="form.summary" style="width: 260px" />

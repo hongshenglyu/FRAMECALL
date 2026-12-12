@@ -14,15 +14,17 @@
       <el-table-column prop="eventCount" label="事件" width="90" />
       <el-table-column label="类型分布" min-width="180">
         <template #default="{ row }">
-          <span class="muted">{{ row.eventTypeSummary || '未导入' }}</span>
+          <span class="muted">{{ formatSummary(row.eventTypeSummary) }}</span>
         </template>
       </el-table-column>
       <el-table-column label="数据划分" min-width="180">
         <template #default="{ row }">
-          <span class="muted">{{ row.splitSummary || '未导入' }}</span>
+          <span class="muted">{{ formatSummary(row.splitSummary) }}</span>
         </template>
       </el-table-column>
-      <el-table-column prop="status" label="状态" width="140" />
+      <el-table-column label="状态" width="100">
+        <template #default="{ row }">{{ statusNames[row.status] || row.status }}</template>
+      </el-table-column>
       <el-table-column label="导入标注" width="220">
         <template #default="{ row }">
           <input type="file" accept=".json,application/json" @change="(e) => upload(row.id, e)" />
@@ -51,6 +53,19 @@ import { api } from '../api/client'
 
 const items = ref([])
 const form = reactive({ title: '', source: '' })
+const statusNames = { REGISTERED: '已登记', LABEL_IMPORTED: '已导入' }
+const summaryNames = {
+  FOUL: '犯规', HANDBALL: '手球', OFFSIDE: '越位', CONTACT: '身体接触',
+  train: '训练集', val: '验证集', test: '测试集', demo: '演示集'
+}
+
+function formatSummary(summary) {
+  if (!summary) return '未导入'
+  return summary.split(', ').map(item => {
+    const [name, count] = item.split('=')
+    return summaryNames[name] ? `${summaryNames[name]} ${count}` : item
+  }).join('、')
+}
 
 async function load() {
   const { data } = await api.get('/annotations')

@@ -1,30 +1,34 @@
 <template>
   <div class="detail-layout">
     <div class="event-visual">
-      <div class="panel-title">事件详情</div>
+      <header class="player-heading">
+        <span><el-icon><VideoCamera /></el-icon>{{ useSourceVideo ? '原片回看' : isContact ? '片段回看' : '事件详情' }}</span>
+        <span v-if="playback?.window" class="window-time">
+          {{ timecode(playback.window.startMs - mediaOrigin) }} – {{ timecode(playback.window.endMs - mediaOrigin) }}
+        </span>
+      </header>
       <template v-if="isContact">
         <video v-if="reviewVideoUrl" ref="player" :key="reviewVideoUrl" class="review-video" controls preload="metadata"
           :src="reviewVideoUrl" @loadedmetadata="initialSeek" @timeupdate="limitPlayback" @error="mediaError = true" />
         <el-alert v-else title="本轮未提取此候选片段，原始候选及证据记录仍保留。" type="info" :closable="false" />
-        <p v-if="useSourceVideo" class="muted">正在查看上传原视频。</p>
         <el-alert v-if="mediaError" title="视频资源无法播放，请核查文件和浏览器支持的格式。" type="error" :closable="false" />
-        <div class="frame-toolbar">
+        <div class="frame-toolbar playback-tools">
           <el-button v-if="!useSourceVideo" :disabled="!event.clipPath || mediaError" @click="seek(0)">片段起点</el-button>
-          <el-button v-if="playback?.window" :disabled="mediaError" @click="playWindow(playback.window)">播放候选窗口</el-button>
+          <el-button v-if="playback?.window" type="primary" :icon="VideoPlay" :disabled="!reviewVideoUrl || mediaError" @click="playWindow(playback.window)">播放候选窗口</el-button>
           <el-button v-if="continuous && (continuous.endPts > playback.window.endPts || continuous.startPts < playback.window.startPts)"
-            :disabled="mediaError" @click="playWindow(continuous)">连续回看重叠窗口</el-button>
-          <el-button v-if="!isPilot" :disabled="!reviewVideoUrl || mediaError" @click="seek(peakSeconds)">定位证据峰值</el-button>
-          <el-button :disabled="!reviewVideoUrl || mediaError" @click="slowPlay">0.5倍播放</el-button>
+            :icon="Connection" :disabled="!reviewVideoUrl || mediaError" @click="playWindow(continuous)">连续回看重叠窗口</el-button>
+          <el-button v-if="!isPilot" :icon="Aim" :disabled="!reviewVideoUrl || mediaError" @click="seek(peakSeconds)">定位证据峰值</el-button>
+          <el-button :disabled="!reviewVideoUrl || mediaError" @click="slowPlay">0.5 倍速</el-button>
         </div>
-        <p class="muted">{{ isPilot ? '试标结论以人工标注为准。预览帧及选材原因不代表接触或犯规。' : '复核优先级不是犯规概率；证据峰值不是首次可见接触时间。' }}</p>
-        <p class="muted">{{ event.externalId }} · {{ isPilot ? `${formatTime(contact.clip.firstSourceTimeMs)}—${formatTime(contact.clip.lastSourceTimeMs)}` : contact.candidate ? `源 PTS ${contact.candidate.peakSourcePts} · ${formatTime(contact.candidate.peakTimeMs)}` : formatTime(event.timestampMs) }}</p>
-        <p class="muted source-reference">{{ contact.source?.relativePath }}<br />{{ contact.source?.matchId || contact.source?.localScopeId }} / {{ contact.source?.partId || '本次上传视频' }}</p>
-        <p v-if="contact.source?.identityStatus === 'UNCONFIRMED_UPLOAD'" class="muted">正式比赛身份未确认；时间以本次上传视频为准。</p>
-        <div v-if="playback?.processes?.length" class="muted">
-          <div v-for="process in playback.processes" :key="process.id">
-            V1 过程 {{ process.id }} · 触发源 PTS {{ process.seed.pts }} · 双方 {{ process.seed.pair.map(k => k.split(':T').at(-1)).join(' / ') }}<br />
-            原候选 / Episode {{ process.episodes.map(([id, index]) => `${id} / ${index + 1}`).join('、') }}
-          </div>
+        <p class="muted">{{ isPilot ? '预览帧和选材原因仅供参考，接触情况以人工标注为准。' : '接触线索不代表犯规，仅需按争议复核。证据峰值可能与首次接触时间不同。' }}</p>
+        <div v-if="playback?.processes?.length" :key="playback.key" class="process-list">
+          <strong>V1 过程 {{ playback.processes[0].id }}</strong> · {{ processLabel(playback.processes[0]) }}
+          <details v-if="playback.processes.length > 1">
+            <summary>同窗另有 {{ playback.processes.length - 1 }} 个精选过程</summary>
+            <div v-for="process in playback.processes.slice(1)" :key="process.id">
+              <strong>V1 过程 {{ process.id }}</strong> · {{ processLabel(process) }}
+            </div>
+          </details>
         </div>
         <el-select v-if="relatedEvents.length > 1" :model-value="event.id" @change="selectRelated" aria-label="同片段原始候选">
           <el-option v-for="related in relatedEvents" :key="related.id" :value="related.id" :label="related.externalId" />
@@ -48,7 +52,7 @@
         </div>
         <div>
           <span>涉事轨迹</span>
-          <strong>{{ event.involvedTrackIds || '-' }}</strong>
+          <strong class="track-ids">{{ event.involvedTrackIds || '—' }}</strong>
         </div>
         <div v-if="!isPilot">
           <span>{{ isContact ? '复核优先级' : '置信度' }}</span>
@@ -58,11 +62,20 @@
       <ContactAnnotationForm v-if="isPilot" :event-id="event.id" :read-time="readPlaybackTime" :review-count="event.reviews?.length || 0" @seek="seek($event / 1000)" @revisions="annotationRevisions = $event" @saved="emit('reviewed')" />
 
       <details v-if="isContact" class="contact-quality">
+        <summary>原始证据与时间来源</summary>
+        <p class="muted">{{ event.externalId }} · {{ isPilot ? `${formatTime(contact.clip.firstSourceTimeMs)}—${formatTime(contact.clip.lastSourceTimeMs)}` : contact.candidate ? `源 PTS ${contact.candidate.peakSourcePts} · ${formatTime(contact.candidate.peakTimeMs)}` : formatTime(event.timestampMs) }}</p>
+        <p class="muted source-reference">{{ contact.source?.relativePath }}<br />{{ contact.source?.matchId || contact.source?.localScopeId }} / {{ contact.source?.partId || '本次上传视频' }}</p>
+        <p v-if="contact.source?.identityStatus === 'UNCONFIRMED_UPLOAD'" class="muted">正式比赛身份未确认；时间以本次上传视频为准。</p>
+        <p v-for="process in playback?.processes" :key="process.id">
+          V1 过程 {{ process.id }} · 原候选与轨迹段 {{ process.episodes.map(([id, index]) => `${id} / 第${index + 1}段`).join('、') }}
+        </p>
+      </details>
+      <details v-if="isContact" class="contact-quality">
         <summary>轨迹与证据质量限制</summary>
-        <p>图像平面近似；轨迹ID未验证为同一真实人物。以下区间仅表示局部运动样本支持。</p>
+        <p>图像平面近似；轨迹编号尚未核实到人。以下区间仅表示局部运动样本支持。</p>
         <p v-for="flag in contact.candidate?.qualityFlags || []" :key="flag">{{ qualityLabel(flag) }}</p>
         <p v-for="(episode,index) in contact.candidate?.pairEpisodes || []" :key="index">
-          Episode {{ index + 1 }} · {{ episode.pairTrackKeys.join(' / ') }} · {{ episode.supportFrames }} 帧
+          轨迹段 {{ index + 1 }} · {{ episode.pairTrackKeys.join(' / ') }} · {{ episode.supportFrames }} 帧
         </p>
         <p v-for="person in contact.candidate?.trackParticipants || []" :key="person.trackKey">
           {{ person.trackKey }}<br />
@@ -70,62 +83,26 @@
         </p>
       </details>
 
-      <div v-if="trackBoxes.length" class="evidence-section">
-        <div class="section-head">
-          <span>轨迹框</span>
-          <el-tag size="small" type="info">{{ trackBoxes.length }} 个目标</el-tag>
-        </div>
+      <details v-if="trackBoxes.length" class="contact-quality">
+        <summary>轨迹框 · {{ trackBoxes.length }} 个目标</summary>
         <div class="track-box-list">
           <div v-for="box in trackBoxes" :key="box.trackId" class="track-box-row">
             <div>
-              <strong>ID {{ box.trackId }}</strong>
+              <strong>轨迹 {{ box.trackId }}</strong>
               <span>{{ labelForBox(box) }}</span>
             </div>
             <div>{{ boxText(box.box) }}</div>
             <el-progress :percentage="percent(box.confidence)" :show-text="false" />
           </div>
         </div>
-      </div>
+      </details>
     </div>
 
     <div class="event-explain">
       <div class="event-heading">
-        <div>
-          <div class="panel-title">{{ eventTypeLabel(event.eventType) }}</div>
-          <p class="muted">{{ event.eventType }} / {{ event.riskLevel }}</p>
-        </div>
-        <el-tag :type="riskTag(event.riskLevel)" size="large">{{ riskLabel(event.riskLevel) }}</el-tag>
+        <div class="panel-title">裁判复核</div>
+        <span class="review-state" :class="{ recorded: event.reviews?.length }">{{ event.reviews?.length ? '已复核' : '待复核' }}</span>
       </div>
-      <p class="muted">{{ event.summary }}</p>
-
-      <div class="metric-groups">
-        <div v-for="group in metricGroups" :key="group.key" class="evidence-section">
-          <div class="section-head">
-            <span>{{ group.title }}</span>
-            <el-tag size="small" :type="group.tagType">{{ group.metrics.length }}</el-tag>
-          </div>
-          <div v-for="metric in group.metrics" :key="metric.name" class="metric-card-row">
-            <div class="metric-copy">
-              <span>{{ metricLabel(metric.name) }}</span>
-              <small>{{ metric.description || metric.name }}</small>
-              <small v-if="metric.value === null">{{ unavailableLabel(metric.unavailableReason) }}</small>
-            </div>
-            <div class="metric-value">
-              <strong>{{ metricValue(metric) }}</strong>
-              <el-progress
-                v-if="isScoreMetric(metric)"
-                :percentage="percent(metric.value)"
-                :show-text="false"
-                :stroke-width="7"
-              />
-            </div>
-          </div>
-        </div>
-        <el-empty v-if="!metrics.length" description="暂无证据指标" :image-size="72" />
-      </div>
-
-      <el-divider />
-      <div class="panel-title">裁判复核</div>
       <p v-if="isPilot" class="muted">原始标注与裁判结论分别保存。先提交人工原始标注，再选择具体修订版本进行复核。</p>
       <el-form label-position="top">
         <el-form-item v-if="isPilot" label="被复核的原始标注版本">
@@ -134,7 +111,7 @@
           </el-select>
         </el-form-item>
         <el-form-item label="结论">
-          <el-select v-model="review.result" placeholder="待裁判人工选择" style="width: 100%">
+          <el-select v-model="review.result" placeholder="请选择复核结论" style="width: 100%">
             <template v-if="isContact">
               <el-option label="可见身体接触" value="VISIBLE_CONTACT" />
               <el-option label="未见身体接触" value="NO_VISIBLE_CONTACT" />
@@ -148,7 +125,7 @@
           </el-select>
         </el-form-item>
         <el-form-item label="原因">
-          <el-select v-model="review.reasonCode" style="width: 100%">
+          <el-select v-model="review.reasonCode" placeholder="请选择原因" style="width: 100%">
             <el-option label="身体接触明显" value="CONTACT_VISIBLE" />
             <el-option label="接触不足以判定" value="INSUFFICIENT_CONTACT" />
             <el-option v-if="!isContact" label="手臂区域接触球" value="UPPER_LIMB_CONTACT" />
@@ -160,9 +137,9 @@
           </el-select>
         </el-form-item>
         <el-form-item label="备注">
-          <el-input v-model="review.note" type="textarea" :rows="3" />
+          <el-input v-model="review.note" type="textarea" :rows="3" placeholder="记录画面细节或判断依据（选填）" />
         </el-form-item>
-        <el-button type="primary" :loading="saving" :disabled="!review.result || !review.reasonCode || (isPilot && !review.annotationRevisionId)" @click="submitReview">保存复核结论</el-button>
+        <el-button type="primary" class="save-review" :icon="Check" :loading="saving" :disabled="!review.result || !review.reasonCode || (isPilot && !review.annotationRevisionId)" @click="submitReview">保存复核结论</el-button>
       </el-form>
       <div v-if="event.reviews?.length" class="evidence-section">
         <div class="panel-title">已保存的复核记录</div>
@@ -171,6 +148,36 @@
           <span v-if="isPilot"> · {{ record.differentAccountFromAnnotator ? '其他账号复核（身份待核实）' : '同账号自查' }}</span><br />{{ record.note }}
         </p>
       </div>
+      <details class="contact-quality">
+        <summary>{{ eventTypeLabel(event.eventType) }} · 证据指标</summary>
+        <p class="muted">{{ event.summary }}</p>
+        <el-tag :type="riskTag(event.riskLevel)" size="small">{{ riskLabel(event.riskLevel) }}</el-tag>
+        <div class="metric-groups">
+          <div v-for="group in metricGroups" :key="group.key" class="evidence-section">
+            <div class="section-head">
+              <span>{{ group.title }}</span>
+              <el-tag size="small" :type="group.tagType">{{ group.metrics.length }}</el-tag>
+            </div>
+            <div v-for="metric in group.metrics" :key="metric.name" class="metric-card-row">
+              <div class="metric-copy">
+                <span>{{ metricLabel(metric.name) }}</span>
+                <small v-if="metric.description">{{ metric.description }}</small>
+                <small v-if="metric.value === null">{{ unavailableLabel(metric.unavailableReason) }}</small>
+              </div>
+              <div class="metric-value">
+                <strong>{{ metricValue(metric) }}</strong>
+                <el-progress
+                  v-if="isScoreMetric(metric)"
+                  :percentage="percent(metric.value)"
+                  :show-text="false"
+                  :stroke-width="7"
+                />
+              </div>
+            </div>
+          </div>
+          <el-empty v-if="!metrics.length" description="暂无证据指标" :image-size="72" />
+        </div>
+      </details>
     </div>
   </div>
 </template>
@@ -178,7 +185,7 @@
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { ArrowLeft, ArrowRight, VideoPlay } from '@element-plus/icons-vue'
+import { ArrowLeft, ArrowRight, VideoPlay, VideoCamera, Aim, Connection, Check } from '@element-plus/icons-vue'
 import { api, fileUrl } from '../api/client'
 import ContactAnnotationForm from './ContactAnnotationForm.vue'
 
@@ -188,6 +195,10 @@ const props = defineProps({
 })
 const emit = defineEmits(['reviewed', 'select-event'])
 const player = ref(null)
+defineExpose({ pauseVideo: () => player.value?.pause() })
+function processLabel(process) {
+  return '原始时间戳 ' + process.seed.pts + ' · 双方轨迹 ' + process.seed.pair.map(k => k.split(':T').at(-1)).join(' / ')
+}
 const mediaError = ref(false)
 const saving = ref(false)
 const isContact = computed(() => props.event.eventType === 'CONTACT')
@@ -307,7 +318,7 @@ function resultLabel(value) { return { VISIBLE_CONTACT: '可见身体接触', NO
 function qualityLabel(value) {
   return { TRACK_IDENTITY_UNVERIFIED: '轨迹身份未经人工验证', IMAGE_PLANE_APPROXIMATION: '图像平面尺度近似',
     LOW_CONFIDENCE_FOR_MOTION: '检测置信度不足，运动特征受限', OBSERVATION_GAP: '轨迹存在缺测',
-    POSSIBLE_DUPLICATE_PERSON_TRACKS: '疑似同人重复轨迹', SUSPECTED_ID_OR_POSITION_JUMP: '疑似ID或位置跳变',
+    POSSIBLE_DUPLICATE_PERSON_TRACKS: '疑似同人重复轨迹', SUSPECTED_ID_OR_POSITION_JUMP: '疑似编号或位置跳变',
     SHARED_ANCHOR_EVENT_MERGE_NOT_IDENTITY_STITCH: '共享轨迹的邻近证据已合并，未拼接人物身份',
     EVIDENCE_GAPS_NOT_INTERPOLATED: '缺失的证据未补插', PERSPECTIVE_SCALE_MISMATCH: '两人图像尺度差异较大',
     FILTER_DETECTION_DISAGREEMENT: '跟踪框与检测框偏差较大', SMALL_BOX: '远处小目标', SCALE_JUMP: '框尺度突变' }[value] || value
@@ -318,8 +329,15 @@ function unavailableLabel(reason = '') {
     INSUFFICIENT_BEFORE_AFTER_SPAN: '前后窗口时间跨度不足', COINCIDENT_REPRESENTATIVE_POINTS: '代表点重合，接近方向不可计算' }[reason] || reason
 }
 
+function timecode(ms) {
+  const ticks = Math.max(0, Math.round(ms / 10))
+  const minutes = String(Math.floor(ticks / 6000)).padStart(2, '0')
+  const seconds = String(Math.floor(ticks / 100) % 60).padStart(2, '0')
+  return `${minutes}:${seconds}.${String(ticks % 100).padStart(2, '0')}`
+}
+
 function formatTime(ms) {
-  return `${(Number(ms || 0) / 1000).toFixed(isContact.value ? 3 : 2)}s`
+  return `${(Number(ms || 0) / 1000).toFixed(isContact.value ? 3 : 2)} 秒`
 }
 
 function isImagePath(path = '') {
@@ -340,7 +358,8 @@ function metricValue(metric) {
   if (metric.value === null || metric.value === undefined) return '不可计算'
   const value = Number(metric.value)
   const display = Number.isFinite(value) ? Number(value.toFixed(3)).toString() : metric.value
-  return `${display}${metric.unit ? ` ${metric.unit}` : ''}`
+  const unit = { score: '分', px: '像素', s: '秒', ms: '毫秒' }[metric.unit] || metric.unit
+  return `${display}${unit ? ` ${unit}` : ''}`
 }
 
 function metricLabel(name) {
@@ -398,7 +417,41 @@ function boxText(box = []) {
 </script>
 
 <style scoped>
-.review-video { width: 100%; aspect-ratio: 16 / 9; background: #000; }
-.contact-quality { overflow-wrap: anywhere; margin-top: 16px; }
-.source-reference { overflow-wrap: anywhere; }
+.detail-layout { display: grid; grid-template-columns: minmax(0, 1fr) 304px; gap: 16px; align-items: start; min-width: 0; }
+.event-visual, .event-explain {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 16px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.event-visual { padding-top: 0; }
+.player-heading, .event-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.player-heading { padding: 14px 0; font-weight: 600; font-size: 15px; }
+.player-heading span:first-child { display: flex; align-items: center; gap: 8px; }
+.player-heading .el-icon { color: var(--accent); font-size: 18px; }
+.window-time { color: var(--muted); font: 13px/1.4 Consolas, monospace; }
+.review-video { display: block; width: calc(100% + 32px); max-width: none; margin-inline: -16px; aspect-ratio: 16 / 9; background: #080a0f; }
+.playback-tools { margin-top: 14px; }
+.playback-tools :deep(.el-button) { margin: 0; padding-inline: 12px; }
+.event-visual > .muted { margin: 10px 0; }
+.process-list { margin-block: 10px; font-size: 13px; line-height: 1.8; color: var(--muted); }
+.process-list strong { color: var(--ink); }
+.track-ids { max-height: 4.5em; line-height: 1.5; overflow: auto; }
+.contact-quality { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 12px; font-size: 13px; line-height: 1.6; color: var(--muted); }
+summary { cursor: pointer; color: var(--ink); font-weight: 500; }
+summary:hover { color: var(--accent); }
+.event-heading { margin-bottom: 20px; }
+.event-heading .panel-title { margin-bottom: 0; font-size: 16px; }
+.review-state { color: var(--muted); font-size: 12px; }
+.review-state.recorded { color: var(--ink); }
+.save-review { width: 100%; min-height: 38px; }
+.event-explain :deep(.el-form-item) { margin-bottom: 16px; }
+.event-explain .metric-card-row { grid-template-columns: minmax(0, 1fr) auto; }
+.event-explain .metric-value { max-width: 96px; }
+.event-explain .evidence-section p { font-size: 13px; line-height: 1.7; white-space: pre-wrap; }
+@media (max-width: 1150px) {
+  .detail-layout { grid-template-columns: minmax(0, 1fr); }
+}
 </style>

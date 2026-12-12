@@ -1,7 +1,58 @@
 <template>
   <div class="workspace-grid">
-    <section class="panel">
-      <div class="panel-title">上传争议视频</div>
+    <section v-if="!selectedTask" class="library">
+      <div class="library-hero">
+        <h1>比赛录像</h1>
+        <p>选择一场比赛，回看争议片段</p>
+        <div class="library-actions">
+          <el-button type="primary" :icon="Plus" @click="openIntake('upload')">上传录像</el-button>
+          <el-button :icon="FolderOpened" @click="openIntake('import')">导入结果</el-button>
+        </div>
+      </div>
+      <div class="catalogue">
+        <div class="catalogue-tools">
+          <div class="filters" role="group" aria-label="筛选比赛">
+            <button v-for="tab in filters" :key="tab.id" :aria-pressed="filter === tab.id" @click="filter = tab.id">
+              {{ tab.name }}<span>{{ tab.count }}</span>
+            </button>
+          </div>
+          <el-input v-model="search" class="search" :prefix-icon="Search" placeholder="搜索比赛名称" clearable aria-label="搜索比赛名称" />
+        </div>
+        <div class="task-list">
+          <div class="table-head"><span>比赛</span><span>创建时间</span><span>分析状态</span><span>操作</span></div>
+          <button v-for="task in filteredTasks" :key="task.id" class="task-row" :disabled="opening !== null" @click="openTask(task)">
+            <div class="task-info">
+              <div class="thumbnail">
+                <el-icon><Film /></el-icon>
+                <video v-if="task.analysisMode === 'REAL_CONTACT' && !task.archivedAt && !task.stage?.includes('IMPORTED')"
+                  preload="metadata" :src="fileUrl('video',task.videoId)" playsinline muted
+                  @loadedmetadata="seekThumbnail" @seeked="$event.target.classList.add('ready')" />
+                <span class="thumb-play"><el-icon><CaretRight /></el-icon></span>
+              </div>
+              <div class="task-name">
+                <strong class="task-row-title">{{ task.videoTitle }}</strong>
+                <small>任务 {{ task.id }}<span>·</span>{{ modeLabel(task) }}</small>
+                <small v-if="task.errorMessage" class="task-error">{{ task.errorMessage }}</small>
+              </div>
+            </div>
+            <time :datetime="task.createdAt">{{ dateLabel(task.createdAt) }}</time>
+            <span class="task-state" :class="task.archivedAt ? 'archived' : task.status">
+              <el-icon v-if="task.status === 'SUCCEEDED' && !task.archivedAt"><CircleCheckFilled /></el-icon>
+              {{ statusLabel(task) }}
+            </span>
+            <span class="open-label">{{ opening === task.id ? '打开中…' : task.archivedAt ? '查看归档' : task.status === 'SUCCEEDED' ? '进入复核' : '查看详情' }} <el-icon><Right /></el-icon></span>
+          </button>
+          <p v-if="!filteredTasks.length" class="no-items">{{ loadFailed ? '读取失败，请检查服务后刷新' : !loaded ? '正在读取比赛…' : search ? '没有匹配的比赛' : filter === 'all' ? '尚无比赛，请上传录像或导入结果' : '当前分类下暂无比赛' }}</p>
+        </div>
+        <div class="catalogue-footer">
+          <el-checkbox v-model="includeArchived" @change="loadTasks">包含归档比赛</el-checkbox>
+          <button class="quiet-button" @click="loadTasks"><el-icon><Refresh /></el-icon>刷新</button>
+        </div>
+      </div>
+    </section>
+
+    <el-drawer v-model="intakeOpen" :title="intake === 'upload' ? '上传比赛录像' : '导入已有结果'" size="min(440px, 100vw)" :close-on-click-modal="false">
+      <section v-show="intake === 'upload'">
       <el-form label-position="top">
         <el-form-item label="标题">
           <el-input v-model="upload.title" />
@@ -10,7 +61,7 @@
           <el-input v-model="upload.competition" />
         </el-form-item>
         <el-form-item label="队伍">
-          <el-input v-model="upload.teams" placeholder="A队 vs B队" />
+          <el-input v-model="upload.teams" placeholder="主队 对 客队" />
         </el-form-item>
         <el-form-item label="灵敏度">
           <el-select v-model="upload.sensitivity" style="width: 100%">
@@ -20,74 +71,61 @@
           </el-select>
         </el-form-item>
         <el-form-item label="分析模式">
-          <el-select v-model="upload.analysisMode"><el-option label="真实接触候选（CUDA）" value="REAL_CONTACT" /><el-option label="历史模拟演示" value="MOCK" /></el-select>
+          <el-select v-model="upload.analysisMode"><el-option label="真实接触分析" value="REAL_CONTACT" /><el-option label="模拟演示" value="MOCK" /></el-select>
         </el-form-item>
         <el-form-item label="视频文件">
           <input type="file" accept="video/*" @change="onFile" />
         </el-form-item>
         <el-button type="primary" :loading="uploading" @click="submitUpload">上传并分析</el-button>
       </el-form>
-
-      <el-divider />
-      <div class="panel-title">导入真实候选／试标素材</div>
-      <p class="muted">选择包含bundle.json与MP4的提取结果目录，复用已有真实分析成果。</p>
+      </section>
+      <section v-show="intake === 'import'">
+      <p class="muted">选择已有分析结果目录，需包含清单文件 bundle.json 和对应媒体。</p>
       <input type="file" webkitdirectory multiple @change="onBundleFiles" aria-label="真实候选包目录" />
       <el-button :loading="importing" :disabled="!bundleFiles.length" @click="importBundle">导入并复核</el-button>
+      </section>
+    </el-drawer>
 
-      <el-divider />
-      <div class="panel-title">分析任务</div>
-      <el-checkbox v-model="includeArchived" @change="loadTasks">显示归档任务</el-checkbox>
-      <div class="task-list">
-        <div
-          v-for="task in tasks"
-          :key="task.id"
-          class="task-row"
-          :class="{ active: selectedTask?.id === task.id }"
-          @click="selectTask(task.id)"
-        >
-          <div class="task-row-title">{{ task.videoTitle }}</div>
-          <el-progress :percentage="task.progressPercent" :status="progressStatus(task.status)" />
-          <div class="muted">{{ task.archivedAt ? '已归档' : task.status }} / {{ task.stage }}</div>
-          <div v-if="task.errorMessage" class="task-error">{{ task.errorMessage }}</div>
+    <section v-if="selectedTask" class="studio">
+      <header class="match-bar">
+        <button class="back" @click="backToLibrary"><el-icon><ArrowLeft /></el-icon>比赛库</button>
+        <h1>{{ selectedTask.videoTitle }}</h1>
+        <span class="task-state" :class="selectedTask.status">{{ statusLabel(selectedTask) }}</span>
+        <div class="match-actions">
+          <el-button :icon="Refresh" title="刷新任务" aria-label="刷新任务" @click="refreshSelectedTask" />
+          <el-button v-if="canCancel" @click="cancelTask">取消分析</el-button>
+          <el-button v-if="!selectedTask.archivedAt && selectedTask.status === 'FAILED'" type="warning" @click="retryTask">重试</el-button>
+          <el-button v-if="selectedTask.archivedAt" @click="restoreTask">恢复归档</el-button>
+          <el-button v-else :disabled="!canArchive" @click="archiveTask">归档</el-button>
+        <el-button v-if="canAdd" :icon="Plus" @click="manualPosition = undefined; manualOpen = true">补录</el-button>
+          <el-dropdown trigger="click" @command="downloadReport" :disabled="!canExportReport">
+            <el-button type="primary" :disabled="!canExportReport" :icon="Download">导出报告<el-icon><ArrowDown /></el-icon></el-button>
+            <template #dropdown><el-dropdown-menu>
+              <el-dropdown-item command="pdf">导出 PDF 报告</el-dropdown-item>
+              <el-dropdown-item command="json">导出 JSON 数据</el-dropdown-item>
+            </el-dropdown-menu></template>
+          </el-dropdown>
         </div>
-      </div>
-    </section>
-
-    <section class="panel">
-      <template v-if="selectedTask">
-        <div style="display: flex; justify-content: space-between; gap: 10px; margin-bottom: 14px">
-          <div>
-            <div class="panel-title">{{ selectedTask.videoTitle }}</div>
-            <div class="muted">任务 {{ selectedTask.id }} / {{ selectedTask.status }} / {{ selectedTask.progressPercent }}%</div>
-          </div>
-          <div>
-            <el-button @click="loadTasks">刷新</el-button>
-            <el-button @click="cancelTask" :disabled="!canCancel">取消</el-button>
-            <el-button v-if="!selectedTask.archivedAt && selectedTask.status === 'FAILED'" type="warning" @click="retryTask">重试</el-button>
-            <el-button v-if="selectedTask.archivedAt" @click="restoreTask">恢复归档</el-button>
-            <el-button v-else @click="archiveTask" :disabled="!canArchive">归档</el-button>
-            <el-button type="primary" @click="downloadReport('pdf')" :disabled="!canExportReport">导出PDF</el-button>
-            <el-button @click="downloadReport('json')" :disabled="!canExportReport">导出JSON</el-button>
-          </div>
-        </div>
-
-        <el-alert
-          v-if="selectedTask.errorMessage"
-          :title="selectedTask.errorMessage"
-          type="error"
-          :closable="false"
-          show-icon
-          style="margin-bottom: 16px"
-        />
-
+      </header>
+      <el-alert v-if="selectedTask.errorMessage" :title="selectedTask.errorMessage" type="error" :closable="false" show-icon />
+      <div class="tools-strip">
         <el-select v-model="eventSelection" :disabled="Boolean(selectedTask.archivedAt)" @change="refreshSelectedTask" aria-label="结果版本">
           <el-option label="当前结果" value="current" />
           <el-option label="全部历史" value="all" />
-          <el-option label="旧版未归属记录（LEGACY）" value="legacy" />
-          <el-option v-for="attempt in selectedTask.attempts || []" :key="attempt.id" :label="`${attempt.status} / ${attempt.id}`" :value="`attempt:${attempt.id}`" />
+          <el-option label="未归属记录" value="legacy" />
+          <el-option v-for="attempt in selectedTask.attempts || []" :key="attempt.id" :label="statusLabel(attempt) + ' · ' + dateLabel(attempt.createdAt) + ' · ' + attempt.id.slice(0,6)" :value="'attempt:' + attempt.id" />
         </el-select>
-        <div class="muted">{{ selectedTask.archivedAt ? '归档保留历史与媒体；恢复后可继续查看。' : selectedTask.eventSelection }}</div>
-        <template v-if="isPilotTask">
+        <template v-if="isUpload">
+          <span><el-icon><Timer /></el-icon>争议时间</span>
+          <el-input-number v-model="queryStart" :min="0" :controls="false" placeholder="起点（秒）" aria-label="争议时间起点（秒）" />
+          <span>—</span>
+          <el-input-number v-model="queryEnd" :min="queryStart || 0" :controls="false" placeholder="终点（秒）" aria-label="争议时间终点（秒，可选）" />
+          <el-button :icon="Aim" @click="locateSource">定位原片</el-button>
+          <el-button v-if="queryStart != null || queryEnd != null" text @click="queryStart = queryEnd = undefined">清除时间查询</el-button>
+        </template>
+        <span class="count-hint" v-if="isContactTask && !isPilotTask && !selectedTask.archivedAt">原 A 候选 {{ originalCount }} 条 · V1 精选过程 {{ v1Count }} 条</span>
+      </div>
+      <template v-if="isPilotTask">
           <p class="muted">试标素材{{ pilotSummary.samples || selectedTask.events.length }}段 · 人工已提交{{ pilotSummary.humanAnnotatedSamples || 0 }}段 · 待标注{{ pilotSummary.unlabeledSamples ?? selectedTask.events.length }}段；不将选材线索或联调记录作为真值。</p>
           <el-button @click="exportPilot">导出试标记录JSON</el-button>
           <div v-if="currentUser?.role === 'ADMIN'" class="frame-toolbar">
@@ -98,66 +136,59 @@
           </div>
           <p class="muted">由另一位真实裁判使用本人账号复核。同账号记录属于自查；不同账号也不能代替裁判身份与资质确认。</p>
         </template>
-        <template v-else-if="isContactTask">
-          <template v-if="isUpload">
-            <p>只需复核有争议的片段。接触线索不代表犯规，无需逐条处理。</p>
-            <div class="frame-toolbar">
-              <label>争议时间起点（秒） <el-input-number v-model="queryStart" :min="0" /></label>
-              <label>终点（秒，可空） <el-input-number v-model="queryEnd" :min="queryStart || 0" /></label>
-              <el-button type="primary" @click="locateSource">定位原片</el-button>
-              <el-button @click="queryStart = queryEnd = undefined">清除时间查询</el-button>
-            </div>
-          </template>
-          <p class="muted">原 A 候选 {{ originalCount }} 条 · V1 精选过程 {{ v1Count }} 条。播放入口可共享，证据独立保留。</p>
-          <el-radio-group v-model="queueMode">
-            <el-radio-button label="A">原 A 完整候选库</el-radio-button>
+      <div v-if="!selectedTask.archivedAt" class="studio-grid">
+        <aside class="queue">
+          <el-radio-group v-if="isContactTask && !isPilotTask" v-model="queueMode" aria-label="片段筛选">
+            <el-radio-button label="A">全部候选</el-radio-button>
             <el-radio-button v-if="hasV1" label="V1">V1 精选</el-radio-button>
             <el-radio-button v-if="isUpload" label="QUICK">5 分钟速览</el-radio-button>
           </el-radio-group>
-          <p v-if="queueMode === 'V1'" class="muted">可选复核线索。遗漏查找请使用原 A 和原片。</p>
-          <p v-if="queueMode === 'QUICK'" class="muted">
-            {{ queueRows.length }} 段 · 素材约 {{ previewSeconds }} 秒。按原 A 评分挑选不重叠片段，按时间连播。可能遗漏接触，请结合原片核查。
-          </p>
-          <div v-if="queueMode === 'QUICK'" class="frame-toolbar">
-            <el-button v-if="!previewRow" :disabled="!queueRows.length" @click="startPreview">从头连播</el-button>
-            <el-button v-else @click="openPreviewRow">查看第 {{ previewIndex + 1 }} / {{ queueRows.length }} 段证据</el-button>
+          <div class="queue-heading">
+            <strong>播放列表</strong><span>{{ queueRows.length.toLocaleString('zh-CN') }} 段</span>
           </div>
-          <video v-if="isUpload && sourceOpen" ref="sourcePlayer" class="review-video" controls preload="metadata"
-            :src="fileUrl('video', selectedTask.videoId)" @loadedmetadata="seekSource" @timeupdate="advancePreview" />
-          <el-button v-if="sourceOpen && isUpload" @click="captureManual">用原片当前时间补录</el-button>
-        </template>
-        <div class="event-grid">
-          <div v-for="row in displayedEvents" :key="row.key" class="event-card" :class="{ active: selectedKey === row.key }" @click="selectRow(row)">
-            <img v-if="isImagePath(row.event.keyframePath)" :src="fileUrl('event', row.event.id, 'keyframe')" />
-            <div v-else-if="!row.window && !isUpload" class="event-card-placeholder">无关键帧</div>
-            <div class="event-card-body">
-              <el-tag :type="riskTag(row.event.riskLevel)">{{ isPilotTask ? '试标素材' : row.event.externalId.startsWith('MANUAL-') ? '人工补录' : row.event.eventType === 'CONTACT' ? '接触候选' : `${row.event.eventType} / ${row.event.riskLevel}` }}</el-tag>
-              <div style="margin-top: 8px; font-weight: 700">{{ row.window ? `${formatTime(row.window.startMs - row.origin)}–${formatTime(row.window.endMs - row.origin)}` : formatTime(row.event.timestampMs) }}</div>
-              <div v-if="!row.window" class="muted">{{ row.event.summary }}</div>
-              <div v-if="isPilotTask" class="muted">{{ row.event.externalId }}</div>
-              <div v-if="row.event.involvedTrackIds" class="muted">轨迹 {{ row.event.involvedTrackIds }}</div>
-              <div v-if="row.processes.length || row.linked.length > 1" class="muted">{{ row.processes.length || row.linked.length }} 条证据</div>
-              <div v-if="eventSelection !== 'current'" class="muted">{{ row.event.attemptAssociation }} / {{ row.event.attemptId || 'LEGACY' }}</div>
-            </div>
+          <p v-if="queueMode === 'V1'" class="muted">精选可能遗漏，可回到全部候选或原片查找。</p>
+          <div v-if="queueMode === 'QUICK'" class="quick-start">
+            <p class="muted">按评分挑选不重叠的原窗，素材约 {{ previewSeconds }} 秒。仅供速览，可能遗漏接触。</p>
+            <el-button :icon="VideoPlay" :disabled="!queueRows.length" @click="startPreview">从头连播</el-button>
           </div>
-        </div>
-        <el-pagination v-if="queueRows.length > pageSize" v-model:current-page="page" :page-size="pageSize"
-          :total="queueRows.length" layout="prev, pager, next, total" />
-
-        <el-divider />
+          <div ref="queueList" class="event-grid">
+            <button v-for="(row,i) in displayedEvents" :key="row.key" class="event-card" :aria-pressed="selectedKey === row.key"
+              :class="{active:selectedKey === row.key}" @click="selectRow(row)">
+              <img v-if="isImagePath(row.event.keyframePath)" :src="fileUrl('event',row.event.id,'keyframe')" alt="" />
+              <span v-else class="seq"><el-icon v-if="selectedKey === row.key"><VideoPlay /></el-icon><template v-else>{{ String((page-1)*pageSize+i+1).padStart(2,'0') }}</template></span>
+              <span class="event-card-body">
+                <b>{{ row.window ? formatTime(row.window.startMs - row.origin) + ' – ' + formatTime(row.window.endMs - row.origin) : formatTime(row.event.timestampMs) }}</b>
+                <small>{{ rowType(row) }}<template v-if="row.processes.length || row.linked.length > 1"> · {{ row.processes.length || row.linked.length }} 条证据</template></small>
+                <small v-if="eventSelection !== 'current'">{{ row.event.attemptId?.slice(0,8) || '未归属' }}</small>
+              </span>
+            </button>
+          </div>
+          <el-pagination v-if="queueRows.length > pageSize" v-model:current-page="page" :page-size="pageSize"
+            :total="queueRows.length" small layout="prev,slot,next"><span>{{ page }} / {{ Math.ceil(queueRows.length / pageSize) }}</span></el-pagination>
+        </aside>
         <EventDetail v-if="selectedEvent" ref="detail" :event="selectedEvent" :related-events="relatedEvents"
-          :playback="selectedRow" :continuous="continuous"
-          :source-video-id="selectedTask.videoId" @select-event="selectEvent" @reviewed="refreshSelectedTask" />
-        <ManualEventForm v-if="!selectedTask.archivedAt && (!isContactTask || isUpload)" :task-id="selectedTask.id"
-          :contact="isContactTask" :position-ms="manualPosition" @created="manualCreated" />
-      </template>
-      <el-empty v-else description="请选择或上传一个分析任务" />
+          :playback="selectedRow" :continuous="continuous" :source-video-id="selectedTask.videoId" @select-event="selectEvent" @reviewed="refreshSelectedTask" />
+        <p v-else class="no-items">{{ canCancel ? '正在分析比赛，完成后将显示复核片段' : '没有符合条件的片段，请切换列表或调整时间范围' }}</p>
+      </div>
+      <p v-else class="no-items">本场已归档，恢复后可查看原片和历史记录。</p>
+      <el-dialog v-if="isUpload" v-model="sourceOpen" title="原片回看" width="min(920px,94vw)" destroy-on-close @close="stopPreview" @open="onSourceOpen">
+        <video ref="sourcePlayer" class="review-video" controls preload="metadata"
+          :src="fileUrl('video', selectedTask.videoId)" @loadedmetadata="seekSource" @timeupdate="advancePreview" />
+        <div class="frame-toolbar">
+          <el-button v-if="previewRow" type="primary" @click="openPreviewRow">查看第 {{ previewIndex + 1 }} / {{ queueRows.length }} 段证据</el-button>
+          <el-button v-if="canAdd" @click="captureManual">用原片当前时间补录</el-button>
+        </div>
+      </el-dialog>
+      <el-dialog v-if="canAdd" v-model="manualOpen" title="补录争议事件" width="min(600px,94vw)" destroy-on-close>
+        <ManualEventForm :task-id="selectedTask.id" :contact="isContactTask" :position-ms="manualPosition" @created="manualCreated" />
+      </el-dialog>
     </section>
   </div>
 </template>
 
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { Plus, FolderOpened, Search, Film, CircleCheckFilled, Refresh, CaretRight, Right, ArrowLeft, ArrowDown, Download, Timer, Aim, VideoPlay } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { api, fileUrl } from '../api/client'
 import EventDetail from '../components/EventDetail.vue'
@@ -200,6 +231,7 @@ const continuous = computed(() => continuousWindow(queueRows.value,selectedRow.v
 const relatedEvents = computed(() => selectedRow.value?.linked || [])
 watch([queueMode,queryStart,queryEnd],() => {
   page.value = 1
+  queueList.value?.scrollTo(0,0)
   if (!selectedRow.value) queueRows.value[0] ? selectRow(queueRows.value[0]) : (selectedEvent.value = null)
 })
 let timer = null
@@ -207,7 +239,7 @@ let timer = null
 const upload = reactive({
   title: '争议片段测试',
   competition: '校园足球赛',
-  teams: '蓝队 vs 红队',
+  teams: '蓝队 对 红队',
   analysisMode: 'REAL_CONTACT',
   sensitivity: 'BALANCED'
 })
@@ -234,6 +266,7 @@ async function importBundle() {
       body.append('media', file, file.name)
     }
     const { data } = await api.post('/videos/contact-import', body)
+    intakeOpen.value = false
     ElMessage.success('真实候选和媒体已导入，待人工复核')
     await loadTasks(); await selectTask(data.task.id)
   } catch (error) { ElMessage.error(error.response?.data?.message || error.message || '导入失败') }
@@ -255,6 +288,7 @@ async function submitUpload() {
     body.append('sensitivity', upload.sensitivity)
     body.append('analysisMode', upload.analysisMode)
     const { data } = await api.post('/videos', body)
+    intakeOpen.value = false
     ElMessage.success('已创建分析任务')
     await loadTasks()
     await selectTask(data.task.id)
@@ -264,8 +298,15 @@ async function submitUpload() {
 }
 
 async function loadTasks() {
-  const { data } = await api.get('/tasks', { params: { includeArchived: includeArchived.value } })
-  tasks.value = data
+  try {
+    const { data } = await api.get('/tasks', { params: { includeArchived: includeArchived.value } })
+    tasks.value = data
+    loadFailed.value = false
+    loaded.value = true
+  } catch {
+    if (!loadFailed.value && loaded.value) ElMessage.error('无法刷新比赛，已保留上一次的列表')
+    loadFailed.value = true
+  }
 }
 
 async function selectTask(id) {
@@ -300,10 +341,15 @@ function seekSource() {
   const row = previewRow.value
   sourcePlayer.value.currentTime = row ? (row.window.startMs - row.origin) / 1000 : queryStart.value || 0
 }
-async function startPreview() {
+function startPreview() {
+  detail.value?.pauseVideo()
   previewIndex.value = 0
   sourceOpen.value = true
+}
+async function onSourceOpen() {
+  if (previewIndex.value < 0) return
   await nextTick()
+  if (!sourcePlayer.value) return
   if (sourcePlayer.value.readyState) seekSource()
   try { await sourcePlayer.value.play() }
   catch { if (previewRow.value) { stopPreview(); ElMessage.error('连播失败，请检查原片或手动播放') } }
@@ -316,12 +362,19 @@ function advancePreview() {
 }
 async function openPreviewRow() {
   page.value = Math.floor(previewIndex.value / pageSize) + 1
+  sourceOpen.value = false
   await selectRow(previewRow.value)
   detail.value?.$el.scrollIntoView({ block: 'start' })
 }
-async function locateSource() { stopPreview(); sourceOpen.value = true; await nextTick(); seekSource() }
-function captureManual() { if (sourcePlayer.value?.readyState) manualPosition.value = Math.round(sourcePlayer.value.currentTime * 1000) }
+function locateSource() { stopPreview(); detail.value?.pauseVideo(); sourceOpen.value = true }
+function captureManual() {
+  if (!sourcePlayer.value?.readyState) return
+  manualPosition.value = Math.round(sourcePlayer.value.currentTime * 1000)
+  sourceOpen.value = false
+  manualOpen.value = true
+}
 async function manualCreated(event) {
+  manualOpen.value = false
   queueMode.value = 'A'; queryStart.value = queryEnd.value = undefined
   await refreshSelectedTask()
   const row = queueRows.value.find(r => r.event.id === event.id)
@@ -406,23 +459,61 @@ async function exportPilot() {
   const link = document.createElement('a'); link.href = url; link.download = 'contact-pilot-annotations.json'; link.click(); URL.revokeObjectURL(url)
 }
 
-function riskTag(risk) {
-  if (risk === 'HIGH') return 'danger'
-  if (risk === 'MEDIUM') return 'warning'
-  if (risk === 'LOW') return 'success'
-  return 'info'
+const filter = ref('all'), search = ref(''), opening = ref(null), loaded = ref(false), loadFailed = ref(false)
+const intakeOpen = ref(false), intake = ref('upload'), manualOpen = ref(false), queueList = ref(null)
+const canAdd = computed(() => !selectedTask.value?.archivedAt && (!isContactTask.value || isUpload.value))
+const filters = computed(() => [
+  { id:'all', name:'全部比赛', count:tasks.value.length },
+  { id:'done', name:'已完成', count:tasks.value.filter(t => t.status === 'SUCCEEDED').length },
+  { id:'running', name:'进行中', count:tasks.value.filter(inProgress).length }
+])
+const filteredTasks = computed(() => tasks.value.filter(t =>
+  (filter.value === 'all' || (filter.value === 'done' ? t.status === 'SUCCEEDED' : inProgress(t))) &&
+  t.videoTitle?.toLowerCase().includes(search.value.trim().toLowerCase())
+))
+function inProgress(task) { return ['PENDING','RUNNING','CANCEL_REQUESTED'].includes(task.status) }
+function statusLabel(task) {
+  if (task.archivedAt) return '已归档'
+  const status = { PENDING:'等待中', RUNNING:'分析中', SUCCEEDED:'已完成', FAILED:'失败', CANCEL_REQUESTED:'正在取消', CANCELLED:'已取消', CANCELED:'已取消' }
+  const stage = { DETECTING:'检测中', TRACKING:'跟踪中', EVENT_ANALYSIS:'分析事件', CLIPPING:'生成片段' }
+  return task.status === 'RUNNING' ? (stage[task.stage] || '分析中') + ' ' + task.progressPercent + '%' : status[task.status] || '待确认'
 }
-
-function progressStatus(status) {
-  if (status === 'FAILED') return 'exception'
-  if (status === 'SUCCEEDED') return 'success'
-  return ''
+function modeLabel(task) {
+  return task.stage === 'CONTACT_PILOT_IMPORTED' ? '试标素材' : task.stage === 'REAL_CONTACT_IMPORTED' ? '已导入候选' : task.analysisMode === 'REAL_CONTACT' ? '接触分析' : '模拟演示'
 }
-
+function dateLabel(value) {
+  return value ? value.slice(0,16).replace('T',' ').replaceAll('-','.') : '—'
+}
+function seekThumbnail({ target }) {
+  if (Number.isFinite(target.duration)) target.currentTime = target.duration / 3
+}
+function rowType(row) {
+  if (isPilotTask.value) return '试标素材'
+  if (row.event.externalId.startsWith('MANUAL-')) return '人工补录'
+  if (row.processes.length) return '精选过程 ' + row.processes[0].id
+  return {CONTACT:'接触候选', FOUL:'争议动作', HANDBALL:'手球', OFFSIDE:'越位'}[row.event.eventType] || '候选片段'
+}
+function openIntake(mode) { intake.value = mode; intakeOpen.value = true }
+async function openTask(task) {
+  opening.value = task.id
+  try { await selectTask(task.id); window.scrollTo(0,0) }
+  catch { ElMessage.error('打开失败，请刷新后重试') }
+  finally { opening.value = null }
+}
+function backToLibrary() {
+  stopPreview()
+  selectedTask.value = null
+  selectedEvent.value = null
+  sourceOpen.value = manualOpen.value = false
+  window.scrollTo(0,0)
+}
+defineExpose({backToLibrary})
+watch(page, () => queueList.value?.scrollTo(0,0))
 function formatTime(ms) {
-  return `${(ms / 1000).toFixed(2)}s`
+  const s = Math.max(0, Math.round(ms / 10))
+  const two = n => String(n).padStart(2,'0')
+  return two(Math.floor(s / 6000)) + ':' + two(Math.floor(s / 100) % 60) + '.' + two(s % 100)
 }
-
 function isImagePath(path = '') {
   return /\.(png|jpe?g|webp|gif)$/i.test(path)
 }
