@@ -99,20 +99,31 @@
           <p class="muted">由另一位真实裁判使用本人账号复核。同账号记录属于自查；不同账号也不能代替裁判身份与资质确认。</p>
         </template>
         <template v-else-if="isContactTask">
+          <template v-if="isUpload">
+            <p>只需复核有争议的片段。接触线索不代表犯规，无需逐条处理。</p>
+            <div class="frame-toolbar">
+              <label>争议时间起点（秒） <el-input-number v-model="queryStart" :min="0" /></label>
+              <label>终点（秒，可空） <el-input-number v-model="queryEnd" :min="queryStart || 0" /></label>
+              <el-button type="primary" @click="locateSource">定位原片</el-button>
+              <el-button @click="queryStart = queryEnd = undefined">清除时间查询</el-button>
+            </div>
+          </template>
           <p class="muted">原 A 候选 {{ originalCount }} 条 · V1 精选过程 {{ v1Count }} 条。播放入口可共享，证据独立保留。</p>
           <el-radio-group v-model="queueMode">
             <el-radio-button label="A">原 A 完整候选库</el-radio-button>
             <el-radio-button v-if="hasV1" label="V1">V1 精选</el-radio-button>
+            <el-radio-button v-if="isUpload" label="QUICK">5 分钟速览</el-radio-button>
           </el-radio-group>
           <p v-if="queueMode === 'V1'" class="muted">可选复核线索。遗漏查找请使用原 A 和原片。</p>
-          <div v-if="isUpload" class="frame-toolbar">
-            <label>争议时间起点（秒） <el-input-number v-model="queryStart" :min="0" /></label>
-            <label>终点（秒，可空） <el-input-number v-model="queryEnd" :min="queryStart || 0" /></label>
-            <el-button @click="locateSource">定位原片</el-button>
-            <el-button @click="queryStart = queryEnd = undefined">清除时间查询</el-button>
+          <p v-if="queueMode === 'QUICK'" class="muted">
+            {{ queueRows.length }} 段 · 素材约 {{ previewSeconds }} 秒。按原 A 评分挑选不重叠片段，按时间连播。可能遗漏接触，请结合原片核查。
+          </p>
+          <div v-if="queueMode === 'QUICK'" class="frame-toolbar">
+            <el-button v-if="!previewRow" :disabled="!queueRows.length" @click="startPreview">从头连播</el-button>
+            <el-button v-else @click="openPreviewRow">查看第 {{ previewIndex + 1 }} / {{ queueRows.length }} 段证据</el-button>
           </div>
           <video v-if="isUpload && sourceOpen" ref="sourcePlayer" class="review-video" controls preload="metadata"
-            :src="fileUrl('video', selectedTask.videoId)" @loadedmetadata="seekSource" />
+            :src="fileUrl('video', selectedTask.videoId)" @loadedmetadata="seekSource" @timeupdate="advancePreview" />
           <el-button v-if="sourceOpen && isUpload" @click="captureManual">用原片当前时间补录</el-button>
         </template>
         <div class="event-grid">
@@ -134,7 +145,7 @@
           :total="queueRows.length" layout="prev, pager, next, total" />
 
         <el-divider />
-        <EventDetail v-if="selectedEvent" :event="selectedEvent" :related-events="relatedEvents"
+        <EventDetail v-if="selectedEvent" ref="detail" :event="selectedEvent" :related-events="relatedEvents"
           :playback="selectedRow" :continuous="continuous"
           :source-video-id="selectedTask.videoId" @select-event="selectEvent" @reviewed="refreshSelectedTask" />
         <ManualEventForm v-if="!selectedTask.archivedAt && (!isContactTask || isUpload)" :task-id="selectedTask.id"
@@ -180,6 +191,10 @@ const queueRows = computed(() => isContactTask.value && !isPilotTask.value ? rev
   [queryStart.value == null ? null : queryStart.value * 1000, queryEnd.value == null ? null : queryEnd.value * 1000])
   : events.value.map(event => ({ key: `event:${event.id}`, event, processes: [], linked: [event] })))
 const displayedEvents = computed(() => queueRows.value.slice((page.value-1)*pageSize,page.value*pageSize))
+const previewIndex = ref(-1), detail = ref()
+const previewRow = computed(() => queueRows.value[previewIndex.value])
+const previewSeconds = computed(() => Math.round(queueRows.value.reduce((sum, {window: w}) => sum + w.endMs - w.startMs, 0) / 1000))
+watch(queueRows, stopPreview)
 const selectedRow = computed(() => queueRows.value.find(row => row.key === selectedKey.value))
 const continuous = computed(() => continuousWindow(queueRows.value,selectedRow.value))
 const relatedEvents = computed(() => selectedRow.value?.linked || [])
@@ -276,9 +291,35 @@ async function selectTask(id) {
   else selectedEvent.value = null
 }
 
-async function selectRow(row) { selectedKey.value = row.key; await selectEvent(row.event) }
-function seekSource() { if (sourcePlayer.value) sourcePlayer.value.currentTime = queryStart.value || 0 }
-async function locateSource() { sourceOpen.value = true; await nextTick(); seekSource() }
+async function selectRow(row) { stopPreview(); selectedKey.value = row.key; await selectEvent(row.event) }
+function stopPreview() {
+  if (previewIndex.value >= 0) sourcePlayer.value?.pause()
+  previewIndex.value = -1
+}
+function seekSource() {
+  const row = previewRow.value
+  sourcePlayer.value.currentTime = row ? (row.window.startMs - row.origin) / 1000 : queryStart.value || 0
+}
+async function startPreview() {
+  previewIndex.value = 0
+  sourceOpen.value = true
+  await nextTick()
+  if (sourcePlayer.value.readyState) seekSource()
+  try { await sourcePlayer.value.play() }
+  catch { if (previewRow.value) { stopPreview(); ElMessage.error('连播失败，请检查原片或手动播放') } }
+}
+function advancePreview() {
+  const row = previewRow.value, video = sourcePlayer.value
+  if (!row || video.seeking || video.currentTime * 1000 < row.window.endMs - row.origin) return
+  if (previewIndex.value + 1 === queueRows.value.length) stopPreview()
+  else { previewIndex.value++; seekSource() }
+}
+async function openPreviewRow() {
+  page.value = Math.floor(previewIndex.value / pageSize) + 1
+  await selectRow(previewRow.value)
+  detail.value?.$el.scrollIntoView({ block: 'start' })
+}
+async function locateSource() { stopPreview(); sourceOpen.value = true; await nextTick(); seekSource() }
 function captureManual() { if (sourcePlayer.value?.readyState) manualPosition.value = Math.round(sourcePlayer.value.currentTime * 1000) }
 async function manualCreated(event) {
   queueMode.value = 'A'; queryStart.value = queryEnd.value = undefined
