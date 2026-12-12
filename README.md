@@ -1,174 +1,82 @@
-# FRAMECALL
+# FRAMECALL｜刻界
 
-毕业设计题目：《基于 ByteTrack 的足球接触类犯规辅助复核系统设计与实现》。
+《基于 ByteTrack 的足球接触类犯规辅助复核系统设计与实现》
 
-截至2026年11月6日，13项WBS完成限定验收，02-01仍因数据资产和许可核查未齐而阻塞。
-用户报告已导出19场比赛、另有近20场待整理；这些数量尚未独立审计，原始录像留在外部硬盘，不上传本仓库。
-2026年11月25日，V2.8 P4-B已完成首个真实上传闭环：Vue上传25秒足球视频，经Spring Boot/FastAPI执行CUDA YOLOv8、真实ByteTrack、接触候选与原片剪辑，并在现有页面播放、保存和重新读取联调复核记录。该结果仅为开发H2联调，不代表算法精度或正式裁判真值验收。
-当前执行用户确认的V2.8计划；此前[V2.7归档计划](docs/project/plan/FRAMECALL_毕业设计总计划_V2.7_20261024.md)继续保留，
-当前状态和后续提交记录见[项目执行记录](docs/PROJECT_LOG.md)。下文保留已有实现和启动说明，研究范围以正式开题工作基准及最新计划为准。
+系统面向单机位足球录像的赛后复核。Vue 3 工作台连接 Spring Boot 和 MySQL，FastAPI 使用 YOLOv8l、ByteTrack 与运动特征生成接触候选。裁判按争议时间回看原片，按需保存判断。系统不自动判罚。
 
-## 长期执行原则
+## 交付状态
 
-1. 减少过度防御性设计。代码、架构、文本和测试只保留必要保护，不追求无必要的复杂度。
-2. GitHub作为长期仓库。每次完整开发任务或一组相关修改完成后，执行必要测试、更新执行记录、注明WBS编号并提交、推送；不要求每个微小操作单独提交。
-3. 严格遵循正式开题的研究内容、技术路线和范围，不擅自扩展方向或增加功能。当前主线是单视角、离线、接触候选与人工复核，不自动判定犯规；开题材料中的审批与数据许可仍按已有核验边界记录。
-4. 减少非必要步骤，优先完成直接影响毕业设计交付的工作，提高开发效率。
+工程收尾基线 `ae2b871`，正式评价冻结代码 `83fb24a`。六场已裁定，三场开发，23A6 仅完成整场推理及前三次争抢的有限验收，全场精度未测。0E06 和 3299 已完成全部主体核对及五法计分。74AA 是已完成的开发场演示任务，与独立测试分开。
 
-这是一个面向完整毕业设计的足球裁判辅助复核系统。当前版本已经搭好三段式结构：
+| 两场测试，171 次可见接触 | 命中 | 查准率 | 查全率 | F1 | 去重观看占比 |
+|---|---:|---:|---:|---:|---:|
+| 距离基线 | 133 | 0.686% | 77.778% | 1.360% | 99.858% |
+| 组合 A | 136 | 0.742% | 79.532% | 1.470% | 99.707% |
+| V1 精选 | 12 | 7.547% | 7.018% | 7.273% | 6.540% |
 
-- `backend/`: Spring Boot 业务后端，负责登录、用户、视频、异步任务、事件复核、PDF 报告。
-- `ai-service/`: FastAPI提供明确的REAL_CONTACT模式，复用已验证的YOLOv8 CUDA、ByteTrack、接触候选和真实剪辑；Vue上传默认选择此模式。旧Mock路径仅保留演示兼容，不能混入真实结果。部署说明见[AI服务说明](ai-service/README.md)。
-- `frontend/`: Vue3 + Element Plus 裁判快速复核工作台。
+A 适合查找原始证据，全量回看仍接近整场。V1 遗漏较多。五分钟速览是可选播放方式，未参加正式五法计分。观看占比按窗口并集计算，实际复核用时未测。
 
-## 当前优先级
+## 本机启动 74AA
 
-1. 固化当前三端闭环和 AI 输出合同。
-2. 建设数据与标注体系。
-3. 逐步替换真实检测、跟踪、姿态、犯规候选模块。
-4. 形成可复现实验评估后，再系统写论文。
-
-长期路线见：[一年期项目路线图](docs/year_roadmap.md)。
-
-## 已落地能力
-
-- 三端闭环：视频上传、AI 分析、争议事件复核、人工补录、PDF 报告导出。
-- 合同校验：AI 输出合同有单元测试，后端接口有 smoke 级集成测试。
-- 标注体系：支持上传 `annotation.v1` JSON，后端校验基础结构并统计样本数、事件数、事件类型分布和数据划分分布，可导出原始 JSON 与事件级 CSV。
-- 手动标注：提供视频标注工作台，可记录关键帧、时间窗口、事件类型、裁判结论和原因码，并保存为 `annotation.v1`。
-- 实验统计：提供按 `split` 汇总标注数据的统计脚本，输出 JSON 与 Markdown 报告。
-- 预测评估：提供预测结果与标注真值对齐脚本，计算 Precision、Recall、F1、每 3 分钟误报数和关键帧误差。
-- 前端回归：提供 1440px / 1280px 布局检查脚本，避免复核工作台出现横向溢出。
-
-## 安全配置与首次管理员
-
-默认、生产和开发启动均不创建固定账户，登录页不预填口令。
-在本机受控环境提供 `FRAMECALL_JWT_SECRET`、`FRAMECALL_AI_SERVICE_TOKEN`、
-`FRAMECALL_AI_SERVICE_URL`、`FRAMECALL_CALLBACK_BASE_URL`、`FRAMECALL_STORAGE_ROOT`、
-`FRAMECALL_DATABASE_URL`、`FRAMECALL_DB_USERNAME`、`FRAMECALL_DB_PASSWORD`。
-秘密必须独立随机生成；缺失或不安全配置会在数据库/存储初始化前终止，
-旧 `app.*` 中的默认秘密不会兜底。键名样例见 `config/security-keys.example.properties`，
-不填写或提交真实值，不把秘密发到聊天或放在命令行历史里。
-
-首次初始化只适用于空账户库：由本人在本机显式设置
-`FRAMECALL_BOOTSTRAP_ADMIN` 和 `FRAMECALL_BOOTSTRAP_CONFIRMED`，并安全提供
-`FRAMECALL_BOOTSTRAP_USERNAME`、`FRAMECALL_BOOTSTRAP_PASSWORD`；成功后关闭初始化开关。
-有现存账户时不会重置、禁用或提升任何人权限，初始化请求明确失败；
-既有弱口令应由授权维护者另行备份、核验身份并轮换，本轮不自动迁移真实数据库。
-
-不提供固定演示账户。可选 `demo` 必须是唯一激活profile，另有
-`FRAMECALL_DEMO_ISOLATED` 明确确认且数据库为合成内存H2；初始化仍须显式授权和独立合成凭据。
-拒绝 `prod,demo` 等组合及文件库/MySQL作为demo。
-
-AI侧继续使用01-03的 `AI_SERVICE_TOKEN`、`AI_CALLBACK_BASE_URL`、`AI_STORAGE_ROOT`，
-与后端对应身份、固定目标及共享根一致。实例YAML留在本机，Maven资源排除它们；
-部署如需旧的非秘密配置（端口、上传限制、JPA等），由维护者显式通过外部配置提供。
-已有target/旧Jar不会在本轮自动清除，应由维护者审查后替换。正常启动前先完成上述配置。
-旧smoke/layout脚本也须显式提供 `FRAMECALL_SMOKE_*` 环境凭据，不会登录默认账户；
-它们会操作所指服务，不能当作隔离测试直接执行。
-
-## 快速启动
-
-推荐直接使用项目脚本：
+在 Windows PowerShell 中进入项目根目录。已启动时直接打开 [工作台](http://127.0.0.1:5173)，无需重复启动。
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\scripts\run-system.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-74aa.ps1
 ```
 
-也可以手动启动三端。先启动 AI 服务：
+**使用精简交付目录时**，在该目录的 `FRAMECALL` 根目录运行下方命令，借用原工作区的私有运行环境。按本机真实路径设置变量。两种启动方式任选一种。
 
 ```powershell
-cd ai-service
-python -m venv .venv
-.\.venv\Scripts\python -m pip install -r requirements.txt
-.\.venv\Scripts\python -m uvicorn app.main:app --reload --port 8001
+$runtime = Join-Path ([Environment]::GetFolderPath('Desktop')) '毕业设计'
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-74aa.ps1 -RuntimeRoot $runtime
 ```
 
-再启动 Java 后端：
+- 启动入口读取原工作区 `.codex-work/v29-mysql/env.json`，复用 MySQL 8.4 的 `framecall_v29_mysql` 库（127.0.0.1 端口 13306）。数据库停机时以现有数据目录启动，遇中文路径会临时映射空闲的 Y、X 或 W 盘。数据库运行时请保留映射。脚本不初始化库、不创建账户。
+- 浏览器通过后端读取原片。Spring Boot 与 FastAPI 统一使用 `F:\FRAMECALL-v35-03\storage`，覆盖旧配置中的早期存储路径。原目录迁移后用 `-StorageRoot` 指向保留原有上传文件与任务目录的真实位置。请勿使用演示重置脚本。
+- 浏览器入口为 `http://127.0.0.1:5173`，后端端口 8080，AI [健康检查](http://127.0.0.1:8001/health)。若端口被占用，先确认原服务是否在运行。启动日志在 `storage/logs/74aa/`。使用已有授权账户，口令保留在私有环境。
+- 入口复用 JDK 17、已构建的 `backend/target/assist-0.1.0.jar`、Node.js 与 `frontend/node_modules`、原工作区的 `ai-service/.venv-yolo`。查看已保存任务无需重新推理。
+
+## 演示步骤
+
+1. 登录后打开「V3.5-03 74AA 整场业务联调」任务 3，保留「当前结果」。应显示原 A 7,192 条、V1 122 个过程。
+2. 争议时间起点填 12 秒，点「定位原片」。清除时间查询，选择 A 候选，播放候选窗口并定位证据峰值。
+3. 切换「V1 精选」，选择第二个播放入口，查看触发源 PTS、双方轨迹及原候选。按需播放。要找遗漏，可回到完整候选库或原片。
+4. 可直接查看已保存的「74AA 交付演示」记录。现场演示新增记录时另选未复核候选，按实际观察填写结论和原因，备注标明演示，点击「保存复核结论」。刷新、重开同一任务和候选，核对备注。演示记录不进入正式评价。
+5. 点「导出JSON」和「导出PDF」。整场 PDF 含数千页，建议搜索演示备注定位。导出文件只在授权环境保存。
+
+## 正式评价与复算
+
+- [五法逐场与合并指标 CSV](docs/experiments/V3.5-03-test-metrics.csv) 可直接查阅。比例列按 0 到 1 保存，时长单位为毫秒。
+- [正式结果及限制](docs/experiments/V3.5-03-正式评价与实验收口.md#2026-12-12-两场正式测试结算) · [播放入口与连看组](docs/experiments/V3.5-03-正式评价与实验收口.md#两场测试的播放入口与连看组) · [冻结评价口径](docs/contact-evaluation.md)
+- [合并入口](scripts/score-frozen-tests.mjs) 调用[原评价器](scripts/evaluate-contact.mjs)。在有权访问本机两份核对包、五法输入和真实回执的环境运行，采用 Node.js 22 或更新版本。以下命令从原工作区根目录执行，精简目录下将 `$receipts` 指回原工作区对应目录。
 
 ```powershell
-cd backend
-mvn spring-boot:run
+$root = 'F:/FRAMECALL-v35-03/formal'
+$receipts = 'storage/experiments/v35-03/referee-receipts'
+$out = Join-Path $root ("recheck-" + (Get-Date -Format yyyyMMdd-HHmmss) + ".json")
+node scripts/score-frozen-tests.mjs $root "$receipts/0E06-participant-e219ad1f71f6.json" "$receipts/3299-participant-feadcd044a32.json" $out
+if ($LASTEXITCODE -ne 0) { throw '复算失败' }
+Get-FileHash -Algorithm SHA256 -LiteralPath $out
 ```
 
-再启动前端：
+同机哈希与明细留存位置见[复算记录](docs/experiments/V3.5-03-正式评价与实验收口.md#复算与留存)。复算不调用 GPU，不改变冻结包。
+
+## 源码与环境准备
+
+原工作区已准备好依赖。仅在新解压的源码目录缺少构建产物时执行下列命令。需要 Node.js、npm、JDK 17 和 Maven 3.9。构建过程可能需要网络。
 
 ```powershell
-cd frontend
-cmd /c npm install
-cmd /c npm run dev
+npm.cmd --prefix frontend ci
+mvn.cmd -f backend/pom.xml -DskipTests package
 ```
 
-访问：
-
-```text
-http://localhost:5173
-```
-
-手动标注流程见：[视频手动标注流程](docs/manual_annotation_workflow.md)。
-
-开发可使用 H2 文件库。最终演示使用独立 MySQL 8 库，见 [MySQL 部署与验收步骤](docs/deploy.md#mysql-配置)。
-
-并连接本机 MySQL 8。
-
-## 基线验证
-
-三端启动后，跑完整闭环 smoke：
+在新环境准备真实分析服务时，使用 Python 3.11，参见 [AI 服务说明](ai-service/README.md)。
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\scripts\smoke-system.ps1
+py -3.11 -m venv ai-service/.venv-yolo
+.\ai-service\.venv-yolo\Scripts\python.exe -m pip install -r ai-service/requirements-real-contact.txt -r ai-service/requirements-bytetrack.txt
 ```
 
-单独验证 AI 输出合同：
+新视频分析依赖兼容的 CUDA 环境和已登记的 YOLOv8l 权重，可用 `FRAMECALL_D2_WEIGHTS` 指向原文件。服务端配置名见[配置示例](config/security-keys.example.properties)。后端需要独立的 JWT 密钥、服务令牌、数据库连接及共享存储。FastAPI 的 `AI_SERVICE_TOKEN`、`AI_CALLBACK_BASE_URL`、`AI_STORAGE_ROOT` 须与后端对应值一致。真实值只放本机。首次初始化仅限空账户库，已有 74AA 库保持初始化关闭。
 
-```powershell
-.\ai-service\.venv\Scripts\python.exe -m unittest discover -s ai-service\tests
-```
-
-单独验证后端接口：
-
-```powershell
-cmd /c subst Z: "%CD%"
-$env:JAVA_HOME = "Z:\tools\jdk-17.0.19+10"
-$env:Path = "$env:JAVA_HOME\bin;Z:\tools\apache-maven-3.9.9\bin;$env:Path"
-cd Z:\backend
-mvn "-Dmaven.repo.local=Z:\tools\m2-repository" test
-```
-
-三端启动后检查前端 1440px / 1280px 布局：
-
-```powershell
-node .\scripts\check-frontend-layout.mjs
-```
-
-生成标注实验统计报告：
-
-```powershell
-node .\scripts\experiment-stats.mjs --input .\docs\examples\annotation_labels.experiment_sample.json
-```
-
-脚本说明见：[实验统计脚本](docs/experiment_stats.md)。
-
-评估预测结果与标注真值：
-
-```powershell
-node .\scripts\evaluate-predictions.mjs --truth .\docs\examples\annotation_labels.experiment_sample.json --prediction .\docs\examples\predictions
-```
-
-脚本说明见：[预测结果评估脚本](docs/prediction_evaluation.md)。
-
-## 可选 YOLO 检测入口
-
-默认仍使用 mock analyzer，保证答辩演示闭环稳定。需要试跑 YOLO 时，先安装可选依赖和本地权重，再启动 AI 服务：
-
-```powershell
-cd ai-service
-.\.venv\Scripts\python -m pip install -r requirements-yolo.txt
-$env:AI_ANALYZER_MODE = "yolo"
-$env:AI_YOLO_MODEL = "models\yolo\yolov8n.pt"
-$env:AI_TRACKER_MODE = "bytetrack"
-$env:AI_POSE_MODE = "local-rule-v1"
-.\.venv\Scripts\python -m uvicorn app.main:app --reload --port 8001
-```
-
-如果依赖或权重不存在，AI 服务会自动回落，任务仍然产出三类候选事件，并在 `metrics.detector.note` / `metrics.tracking.note` 中说明原因。每个任务会输出 `tracks\tracks.json`，供后续 ByteTrack 接入和轨迹可视化复用；`FOUL` 候选会额外输出 `rules\foul_candidates.json` 和 `pose\pose_features.json`，记录距离、相对速度突变、闭合速度和局部姿态异常特征。
+源码包不分发录像、模型、私人数据库、凭据、人工回执或带身份的导出报告。仅凭源码不能恢复任务 3 或复算私有逐条结果。完整研究历史保留在[项目仓库](https://github.com/hongshenglyu/FRAMECALL/tree/dev/real-ai-pipeline/docs/experiments)。
