@@ -62,8 +62,38 @@ def plan_review_windows(events, tracks, config):
     return windows
 
 
+def restrict_candidates(originals, processes, unknown, excluded):
+    """Apply confirmed non-playing intervals [start, end) to the upload only."""
+    def clip(pts, window):
+        lo, hi = window
+        for start, end in excluded:
+            if start <= pts < end:
+                return None
+            if pts < start:
+                hi = min(hi, start)
+            else:
+                lo = max(lo, end)
+        return (lo, hi) if lo <= pts < hi else None
+
+    for key, item in list(originals.items()):
+        window = clip(item['event']['peakSourcePts'], item['window'])
+        if window:
+            item['window'] = window
+        else:
+            del originals[key]
+    retained = []
+    for process in processes:
+        window = clip(process['seed']['pts'], process['window'])
+        if (window and all(key in originals for key in process['candidateIds'])
+                and all(window[0] <= hit['pts'] < window[1] for hit in process['accepted'])):
+            process['window'] = window
+            retained.append(process)
+    return retained, [key for key in unknown if key in originals]
+
+
 def execute(request, check):
     import yaml
+    from .match_periods import MatchPeriods
     out = Path(request.output_dir)
     out.mkdir(parents=True, exist_ok=True)
     started = time.perf_counter()
@@ -84,7 +114,9 @@ def execute(request, check):
         raise RuntimeError('D2_WEIGHTS_MISSING')
     predict = dict(plan['predict'], imgsz=size, half=half)
     progress('DETECTING', 15)
+    periods = MatchPeriods()
     detection = script('real-yolo-smoke').run(SimpleNamespace(video_path=request.video_path, task_id=request.task_id,
+        observe_frame=periods.observe,
         start_seconds=0, duration_seconds=None, imgsz=size, conf=predict['conf'], render=False, predict=predict,
         weights_meta=dict(localPath=str(weights.resolve()), sha256=plan['weightsSha256'][name]), check_cancel=check), out)
     write('detection-run.json', detection)
@@ -125,6 +157,9 @@ def execute(request, check):
     progress('CLIPPING', 82)  # Produce exact source windows instead of repeatedly encoding the upload.
     select = script('v34-07')
     processes, unknown = select.select_v1(path, originals, read(ROOT/'config/contact-visibility.07.dev.json')['V1'], check)
+    excluded = periods.exclusions()
+    if excluded:
+        processes, unknown = restrict_candidates(originals, processes, unknown, excluded)
     write('candidates.json', dict(A=originals, V1=processes, unknown=unknown, statistics=candidates['statistics']))
     groups = defaultdict(list)
     for process in processes:
@@ -150,6 +185,7 @@ def execute(request, check):
             confidence=event['candidateScore'], contactMetadata=metadata))
     check()
     metrics = dict(mode='REAL_CONTACT', mockFallback=False, source=source, detection=detection,
+                   excludedSourcePts=excluded,
                    tracking=tracking, candidateStatistics=candidates['statistics'], originalCandidates=len(results),
                    v1Processes=len(processes), clips=0, boundCandidates=len(results),
                    elapsedSeconds=time.perf_counter()-started, stages=stages)

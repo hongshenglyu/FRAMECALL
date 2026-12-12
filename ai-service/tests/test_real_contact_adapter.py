@@ -14,6 +14,18 @@ import urllib.error
 
 
 class AdapterContracts(TestCase):
+    def test_replay_and_selected_evidence_stay_inside_playing_periods(self):
+        originals = {str(t): dict(event=dict(peakSourcePts=t), window=(t-4, t+5))
+                     for t in (9, 10, 19, 20, 29, 30, 39, 40)}
+        processes = [dict(seed=dict(pts=t), accepted=[dict(pts=t)],
+                          candidateIds=[str(t)], window=(t-4, t+5)) for t in (9, 20, 30, 40)]
+        selected, unknown = real_contact.restrict_candidates(
+            originals, processes, ['9', '10', '29'], [(0, 10), (20, 30), (40, 50)])
+        self.assertEqual({k: item['window'] for k, item in originals.items()},
+                         {'10': (10, 15), '19': (15, 20), '30': (30, 35), '39': (35, 40)})
+        self.assertEqual([p['window'] for p in selected], [(30, 35)])
+        self.assertEqual(unknown, ['10'])
+
     def test_review_windows_include_both_sides_of_a_track_reset(self):
         tracks = [{'segmentId': segment, 'timeMs': time_ms}
                   for segment, times in [(0, [0, 1000]), (1, [2500, 3500])] for time_ms in times]

@@ -136,6 +136,8 @@ def run(args: argparse.Namespace, out: Path) -> dict:
             if first_time is None:
                 first_time = timestamp
             image = frame.to_ndarray(format='bgr24')
+            if getattr(args, 'observe_frame', None):
+                args.observe_frame(frame.pts, frame.time_base, image)
             torch.cuda.synchronize(0)
             infer_start = time.perf_counter()
             with torch.inference_mode():
