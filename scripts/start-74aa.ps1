@@ -1,11 +1,13 @@
 param(
     [string]$RuntimeRoot = "$PSScriptRoot\..",
-    [string]$StorageRoot = 'F:\FRAMECALL-v35-03\storage'
+    [string]$StorageRoot = 'F:\FRAMECALL-v35-03\storage',
+    [string]$MySqlRoot = 'A:\FRAMECALL\mysql'
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot\..").Path
 $runtime = (Resolve-Path -LiteralPath $RuntimeRoot).Path
 $private = (Resolve-Path -LiteralPath "$runtime\.codex-work\v29-mysql").Path
+$dbRoot = (Resolve-Path -LiteralPath $MySqlRoot).Path
 $storage = (Resolve-Path -LiteralPath $StorageRoot).Path
 $cfg = Get-Content -LiteralPath "$private\env.json" -Raw -Encoding UTF8 | ConvertFrom-Json
 $java = (Get-ChildItem "$runtime\tools\jdk-17*\bin\java.exe" -ErrorAction SilentlyContinue | Select-Object -First 1).FullName
@@ -17,7 +19,7 @@ New-Item -ItemType Directory -Force -Path $logs | Out-Null
 if ($cfg.FRAMECALL_DATABASE_URL -notlike 'jdbc:mysql://127.0.0.1:13306/framecall_v29_mysql*') {
     throw 'Expected the existing 74AA MySQL database on 127.0.0.1:13306.'
 }
-foreach ($path in @("$private\db\framecall_v29_mysql", "$storage\uploads\1796824123578_74AA-full-original.mp4",
+foreach ($path in @("$dbRoot\db\framecall_v29_mysql", "$storage\uploads\1796824123578_74AA-full-original.mp4",
         $python, "$root\backend\target\assist-0.1.0.jar", "$root\frontend\node_modules\vite\bin\vite.js")) {
     if (!(Test-Path -LiteralPath $path)) { throw "Missing 74AA prerequisite: $path" }
 }
@@ -39,15 +41,6 @@ foreach ($port in 5173,8001,8080) {
 }
 # Reopen the existing database only. Never initialize it or seed an account.
 if (!(Test-LocalPort 13306)) {
-    # MySQL on this machine truncates non-ASCII paths. Use a free drive for the database.
-    $dbRoot = $private
-    if ($private -match '[^\x00-\x7F]') {
-        $dbRoot = 'Y:', 'X:', 'W:' | Where-Object { !(Test-Path "$_\") } | Select-Object -First 1
-        if (!$dbRoot) { throw 'No free drive for the MySQL directory.' }
-        subst.exe $dbRoot "$private"
-        if ($LASTEXITCODE) { throw 'Could not map the MySQL directory.' }
-        Write-Host "MySQL directory mapped to $dbRoot while running."
-    }
     $mysql = "$dbRoot\mysql-8.4.13-winx64"
     Start-LocalService mysql "$mysql\bin\mysqld.exe" @('--no-defaults', "--basedir=`"$mysql`"",
         "--datadir=`"$dbRoot\db`"", '--port=13306', '--bind-address=127.0.0.1', '--mysqlx=OFF',

@@ -1,14 +1,5 @@
 $ProjectRoot = (Resolve-Path "$PSScriptRoot\..").Path
-$RunRoot = $ProjectRoot
-
-# Spring Boot's Maven plugin can lose classpath entries when the workspace path
-# contains non-ASCII characters, so run through an ASCII subst drive.
-cmd /c "subst Z: `"$ProjectRoot`"" | Out-Null
-if (Test-Path "Z:\backend\pom.xml") {
-  $RunRoot = "Z:\"
-}
-
-$ToolsRoot = Join-Path $RunRoot "tools"
+$ToolsRoot = Join-Path $ProjectRoot "tools"
 $LocalJdk = Get-ChildItem $ToolsRoot -Directory -Filter "jdk-17*" -ErrorAction SilentlyContinue | Select-Object -First 1
 $LocalMaven = Get-ChildItem $ToolsRoot -Directory -Filter "apache-maven-*" -ErrorAction SilentlyContinue | Select-Object -First 1
 $MavenRepo = Join-Path $ToolsRoot "m2-repository"
@@ -22,5 +13,8 @@ if ($LocalMaven) {
   $env:Path = "$($LocalMaven.FullName)\bin;$env:Path"
 }
 
-Set-Location (Join-Path $RunRoot "backend")
-mvn "-Dmaven.repo.local=$MavenRepo" spring-boot:run
+Set-Location (Join-Path $ProjectRoot "backend")
+# Use the executable jar so the JVM does not receive a long classpath through Maven.
+mvn "-Dmaven.repo.local=$MavenRepo" -DskipTests package
+if ($LASTEXITCODE -ne 0) { throw 'Backend package failed.' }
+java -jar (Join-Path $ProjectRoot 'backend\target\assist-0.1.0.jar')

@@ -26,8 +26,8 @@
                 <el-icon><Film /></el-icon>
                 <video v-if="task.analysisMode === 'REAL_CONTACT' && !task.archivedAt && !task.stage?.includes('IMPORTED')"
                   preload="metadata" :src="fileUrl('video',task.videoId)" playsinline muted
-                  @loadedmetadata="seekThumbnail" @seeked="$event.target.classList.add('ready')" />
-                <span class="thumb-play"><el-icon><CaretRight /></el-icon></span>
+                  @loadedmetadata="seekThumbnail($event, task.id)" @seeked="$event.target.classList.add('ready')" />
+                <span class="thumb-play" v-if="durations[task.id]">{{ durations[task.id] }}</span>
               </div>
               <div class="task-name">
                 <strong class="task-row-title">{{ task.videoTitle }}</strong>
@@ -123,7 +123,10 @@
           <el-button :icon="Aim" @click="locateSource">定位原片</el-button>
           <el-button v-if="queryStart != null || queryEnd != null" text @click="queryStart = queryEnd = undefined">清除时间查询</el-button>
         </template>
-        <span class="count-hint" v-if="isContactTask && !isPilotTask && !selectedTask.archivedAt">原 A 候选 {{ originalCount }} 条 · V1 精选过程 {{ v1Count }} 条</span>
+        <span class="count-hint" v-if="isContactTask && !isPilotTask && !selectedTask.archivedAt">
+          原 A 候选 <b>{{ originalCount.toLocaleString('zh-CN') }}</b> 条
+          <template v-if="hasV1"><i></i>V1 精选 <b>{{ v1Count.toLocaleString('zh-CN') }}</b> 个过程</template>
+        </span>
       </div>
       <template v-if="isPilotTask">
           <p class="muted">试标素材{{ pilotSummary.samples || selectedTask.events.length }}段 · 人工已提交{{ pilotSummary.humanAnnotatedSamples || 0 }}段 · 待标注{{ pilotSummary.unlabeledSamples ?? selectedTask.events.length }}段；不将选材线索或联调记录作为真值。</p>
@@ -146,25 +149,37 @@
           <div class="queue-heading">
             <strong>播放列表</strong><span>{{ queueRows.length.toLocaleString('zh-CN') }} 段</span>
           </div>
-          <p v-if="queueMode === 'V1'" class="muted">精选可能遗漏，可回到全部候选或原片查找。</p>
+          <p v-if="queueMode === 'V1'" class="muted">精选可能遗漏，可回看全部候选。</p>
           <div v-if="queueMode === 'QUICK'" class="quick-start">
-            <p class="muted">按评分挑选不重叠的原窗，素材约 {{ previewSeconds }} 秒。仅供速览，可能遗漏接触。</p>
+            <p class="muted">按评分选取不重叠片段，共约 {{ previewSeconds }} 秒。速览可能遗漏接触。</p>
             <el-button :icon="VideoPlay" :disabled="!queueRows.length" @click="startPreview">从头连播</el-button>
           </div>
-          <div ref="queueList" class="event-grid">
+          <div ref="queueList" class="event-grid" role="group" aria-label="播放列表，方向键移动，回车选择" @keydown="moveQueueFocus">
             <button v-for="(row,i) in displayedEvents" :key="row.key" class="event-card" :aria-pressed="selectedKey === row.key"
+              :tabindex="i === tabStop ? 0 : -1"
               :class="{active:selectedKey === row.key}" @click="selectRow(row)">
               <img v-if="isImagePath(row.event.keyframePath)" :src="fileUrl('event',row.event.id,'keyframe')" alt="" />
-              <span v-else class="seq"><el-icon v-if="selectedKey === row.key"><VideoPlay /></el-icon><template v-else>{{ String((page-1)*pageSize+i+1).padStart(2,'0') }}</template></span>
+              <span v-else class="seq">{{ String((page-1)*pageSize+i+1).padStart(2,'0') }}</span>
               <span class="event-card-body">
                 <b>{{ row.window ? formatTime(row.window.startMs - row.origin) + ' – ' + formatTime(row.window.endMs - row.origin) : formatTime(row.event.timestampMs) }}</b>
-                <small>{{ rowType(row) }}<template v-if="row.processes.length || row.linked.length > 1"> · {{ row.processes.length || row.linked.length }} 条证据</template></small>
+                <small>
+                  <template v-if="row.window">{{ ((row.window.endMs - row.window.startMs) / 1000).toFixed(2) }} 秒</template>
+                  <template v-if="!row.window || row.processes.length || row.event.externalId.startsWith('MANUAL-')">{{ row.window ? ' · ' : '' }}{{ rowType(row) }}</template>
+                  <template v-if="row.processes.length > 1"> · 共 {{ row.processes.length }} 个过程</template>
+                  <template v-else-if="row.linked.length > 1"> · {{ row.linked.length }} 条候选</template>
+                </small>
                 <small v-if="eventSelection !== 'current'">{{ row.event.attemptId?.slice(0,8) || '未归属' }}</small>
               </span>
             </button>
           </div>
           <el-pagination v-if="queueRows.length > pageSize" v-model:current-page="page" :page-size="pageSize"
-            :total="queueRows.length" small layout="prev,slot,next"><span>{{ page }} / {{ Math.ceil(queueRows.length / pageSize) }}</span></el-pagination>
+            :total="queueRows.length" small layout="prev,slot,next">
+            <label class="page-jump">第
+              <input type="number" inputmode="numeric" min="1" :max="pageCount" :value="page" aria-label="跳转到页码"
+                @focus="$event.target.select()" @keydown.enter="$event.target.blur()" @change="jumpPage($event.target)" />
+              / {{ pageCount }} 页
+            </label>
+          </el-pagination>
         </aside>
         <EventDetail v-if="selectedEvent" ref="detail" :event="selectedEvent" :related-events="relatedEvents"
           :playback="selectedRow" :continuous="continuous" :source-video-id="selectedTask.videoId" @select-event="selectEvent" @reviewed="refreshSelectedTask" />
@@ -188,7 +203,7 @@
 
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
-import { Plus, FolderOpened, Search, Film, CircleCheckFilled, Refresh, CaretRight, Right, ArrowLeft, ArrowDown, Download, Timer, Aim, VideoPlay } from '@element-plus/icons-vue'
+import { Plus, FolderOpened, Search, Film, CircleCheckFilled, Refresh, Right, ArrowLeft, ArrowDown, Download, Timer, Aim, VideoPlay } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { api, fileUrl } from '../api/client'
 import EventDetail from '../components/EventDetail.vue'
@@ -222,16 +237,18 @@ const queueRows = computed(() => isContactTask.value && !isPilotTask.value ? rev
   [queryStart.value == null ? null : queryStart.value * 1000, queryEnd.value == null ? null : queryEnd.value * 1000])
   : events.value.map(event => ({ key: `event:${event.id}`, event, processes: [], linked: [event] })))
 const displayedEvents = computed(() => queueRows.value.slice((page.value-1)*pageSize,page.value*pageSize))
+const pageCount = computed(() => Math.ceil(queueRows.value.length / pageSize))
+const tabStop = computed(() => Math.max(0, displayedEvents.value.findIndex(row => row.key === selectedKey.value)))
 const previewIndex = ref(-1), detail = ref()
 const previewRow = computed(() => queueRows.value[previewIndex.value])
 const previewSeconds = computed(() => Math.round(queueRows.value.reduce((sum, {window: w}) => sum + w.endMs - w.startMs, 0) / 1000))
 watch(queueRows, stopPreview)
-const selectedRow = computed(() => queueRows.value.find(row => row.key === selectedKey.value))
+const selectedIndex = computed(() => queueRows.value.findIndex(row => row.key === selectedKey.value))
+const selectedRow = computed(() => queueRows.value[selectedIndex.value])
 const continuous = computed(() => continuousWindow(queueRows.value,selectedRow.value))
 const relatedEvents = computed(() => selectedRow.value?.linked || [])
 watch([queueMode,queryStart,queryEnd],() => {
-  page.value = 1
-  queueList.value?.scrollTo(0,0)
+  page.value = Math.floor(Math.max(0, selectedIndex.value) / pageSize) + 1
   if (!selectedRow.value) queueRows.value[0] ? selectRow(queueRows.value[0]) : (selectedEvent.value = null)
 })
 let timer = null
@@ -333,6 +350,18 @@ async function selectTask(id) {
 }
 
 async function selectRow(row) { stopPreview(); selectedKey.value = row.key; await selectEvent(row.event) }
+function moveQueueFocus(event) {
+  const delta = {ArrowUp:-1, ArrowLeft:-1, ArrowDown:1, ArrowRight:1}[event.key]
+  if (!delta || event.altKey || event.ctrlKey || event.metaKey) return
+  event.preventDefault()
+  const target = delta > 0 ? event.target.nextElementSibling : event.target.previousElementSibling
+  target?.focus()
+}
+function jumpPage(input) {
+  const n = input.valueAsNumber
+  if (Number.isInteger(n)) page.value = Math.max(1, Math.min(n, pageCount.value))
+  input.value = page.value
+}
 function stopPreview() {
   if (previewIndex.value >= 0) sourcePlayer.value?.pause()
   previewIndex.value = -1
@@ -361,7 +390,6 @@ function advancePreview() {
   else { previewIndex.value++; seekSource() }
 }
 async function openPreviewRow() {
-  page.value = Math.floor(previewIndex.value / pageSize) + 1
   sourceOpen.value = false
   await selectRow(previewRow.value)
   detail.value?.$el.scrollIntoView({ block: 'start' })
@@ -484,8 +512,11 @@ function modeLabel(task) {
 function dateLabel(value) {
   return value ? value.slice(0,16).replace('T',' ').replaceAll('-','.') : '—'
 }
-function seekThumbnail({ target }) {
-  if (Number.isFinite(target.duration)) target.currentTime = target.duration / 3
+const durations = reactive({})
+function seekThumbnail({ target }, id) {
+  if (!Number.isFinite(target.duration)) return
+  durations[id] = formatTime(Math.floor(target.duration) * 1000).split('.')[0]
+  target.currentTime = target.duration / 3
 }
 function rowType(row) {
   if (isPilotTask.value) return '试标素材'
@@ -508,7 +539,17 @@ function backToLibrary() {
   window.scrollTo(0,0)
 }
 defineExpose({backToLibrary})
-watch(page, () => queueList.value?.scrollTo(0,0))
+watch(selectedIndex, index => {
+  if (index >= 0) page.value = Math.floor(index / pageSize) + 1
+})
+watch([page, selectedKey, queryStart, queryEnd], () => {
+  const list = queueList.value
+  const active = list?.querySelector('.active')
+  if (!active) return list?.scrollTo(0,0)
+  const box = list.getBoundingClientRect(), item = active.getBoundingClientRect()
+  list.scrollBy(Math.min(0,item.left-box.left) + Math.max(0,item.right-box.right),
+    Math.min(0,item.top-box.top) + Math.max(0,item.bottom-box.bottom))
+}, {flush:'post'})
 function formatTime(ms) {
   const s = Math.max(0, Math.round(ms / 10))
   const two = n => String(n).padStart(2,'0')

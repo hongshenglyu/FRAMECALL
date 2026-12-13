@@ -38,8 +38,6 @@ function Is-ProjectProcess($Info) {
   }
   $command = [string]$Info.CommandLine
   return $command.Contains($ProjectRoot) `
-    -or $command.Contains("Z:\backend") `
-    -or $command.Contains("Z:\tools") `
     -or ($command.Contains("uvicorn app.main:app") -and $command.Contains("--port 8001")) `
     -or ($command.Contains("vite") -and $command.Contains("5173"))
 }

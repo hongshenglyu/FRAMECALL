@@ -189,8 +189,25 @@ class TaskHistoryTest {
             for(String command:sql.replaceAll("(?m)--[^\\r\\n]*","").split(";"))if(!command.isBlank())s.execute(command);
             if(legacy)try(var row=s.executeQuery("SELECT status,archived_at FROM analysis_task WHERE id=7")){assertTrue(row.next());assertEquals("FAILED",row.getString(1));assertNull(row.getObject(2));}
         }
-        int count=0;try(var c=dataSource.getConnection()) {for(String table:List.of("ANALYSIS_TASK","DISPUTE_EVENT","REVIEW_RECORD"))try(var rows=c.getMetaData().getImportedKeys(null,"PUBLIC",table)){while(rows.next()){assertEquals(java.sql.DatabaseMetaData.importedKeyRestrict,rows.getInt("DELETE_RULE"));count++;}}}
-        assertEquals(4,count);record("ARCHIVE_SCHEMA_MIGRATION",Map.of("legacyVisible",true,"restrictiveForeignKeys",count,"cascadeAdded",false));
+        Map<String,String> references = new TreeMap<>();
+        try (var c = dataSource.getConnection()) {
+            for (String table : List.of("ANALYSIS_TASK", "DISPUTE_EVENT", "REVIEW_RECORD")) {
+                try (var rows = c.getMetaData().getImportedKeys(null, "PUBLIC", table)) {
+                    while (rows.next()) {
+                        String column = table + "." + rows.getString("FKCOLUMN_NAME");
+                        assertEquals(java.sql.DatabaseMetaData.importedKeyRestrict, rows.getInt("DELETE_RULE"), column);
+                        assertNull(references.put(column, rows.getString("PKTABLE_NAME") + "." + rows.getString("PKCOLUMN_NAME")), column);
+                    }
+                }
+            }
+        }
+        assertEquals(Map.of(
+                "ANALYSIS_TASK.VIDEO_ID", "VIDEO_ASSET.ID",
+                "DISPUTE_EVENT.TASK_ID", "ANALYSIS_TASK.ID",
+                "REVIEW_RECORD.EVENT_ID", "DISPUTE_EVENT.ID",
+                "REVIEW_RECORD.REVIEWER_ID", "USER_ACCOUNT.ID",
+                "REVIEW_RECORD.ANNOTATION_REVISION_ID", "CONTACT_ANNOTATION_REVISION.ID"), references);
+        record("ARCHIVE_SCHEMA_MIGRATION",Map.of("legacyVisible",true,"restrictiveForeignKeys",references.size(),"cascadeAdded",false));
     }
 
     @Test void gappedLegacyReviewRevisionsContinueFromMaximumWithoutRewritingHistory() throws Exception {

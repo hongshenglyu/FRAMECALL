@@ -3,24 +3,38 @@
     <div class="event-visual">
       <header class="player-heading">
         <span><el-icon><VideoCamera /></el-icon>{{ useSourceVideo ? '原片回看' : isContact ? '片段回看' : '事件详情' }}</span>
-        <span v-if="playback?.window" class="window-time">
+        <span v-if="clipRange" class="window-time">当前 {{ timecode(positionMs) }}</span>
+        <span v-else-if="playback?.window" class="window-time">
           {{ timecode(playback.window.startMs - mediaOrigin) }} – {{ timecode(playback.window.endMs - mediaOrigin) }}
         </span>
       </header>
       <template v-if="isContact">
-        <video v-if="reviewVideoUrl" ref="player" :key="reviewVideoUrl" class="review-video" controls preload="metadata"
+        <video v-if="reviewVideoUrl" ref="player" :key="reviewVideoUrl" class="review-video" controls playsinline preload="metadata"
+          @seeking="positionMs = $event.target.currentTime * 1000" @ratechange="halfSpeed = $event.target.playbackRate === 0.5"
           :src="reviewVideoUrl" @loadedmetadata="initialSeek" @timeupdate="limitPlayback" @error="mediaError = true" />
         <el-alert v-else title="本轮未提取此候选片段，原始候选及证据记录仍保留。" type="info" :closable="false" />
         <el-alert v-if="mediaError" title="视频资源无法播放，请核查文件和浏览器支持的格式。" type="error" :closable="false" />
+        <div v-if="clipRange && !mediaError" class="clip-range">
+          <span>{{ timecode(clipRange.start) }}</span>
+          <div class="clip-track" :style="{ '--played': clipProgress + '%' }">
+            <input type="range" aria-label="片段内定位" :aria-valuetext="timecode(positionMs)"
+              :min="clipRange.start" :max="clipRange.end" :value="positionMs" step="10"
+              @input="seek($event.target.valueAsNumber / 1000)" />
+            <i v-if="clipRange.marker >= 0 && clipRange.marker <= 100" :style="{left: clipRange.marker + '%'}" />
+          </div>
+          <span>{{ timecode(clipRange.end) }}</span>
+        </div>
         <div class="frame-toolbar playback-tools">
           <el-button v-if="!useSourceVideo" :disabled="!event.clipPath || mediaError" @click="seek(0)">片段起点</el-button>
-          <el-button v-if="playback?.window" type="primary" :icon="VideoPlay" :disabled="!reviewVideoUrl || mediaError" @click="playWindow(playback.window)">播放候选窗口</el-button>
+          <el-button v-if="playback?.window" type="primary" :icon="VideoPlay" :disabled="!reviewVideoUrl || mediaError" @click="playWindow(playback.window)">播放本段</el-button>
           <el-button v-if="continuous && (continuous.endPts > playback.window.endPts || continuous.startPts < playback.window.startPts)"
-            :icon="Connection" :disabled="!reviewVideoUrl || mediaError" @click="playWindow(continuous)">连续回看重叠窗口</el-button>
-          <el-button v-if="!isPilot" :icon="Aim" :disabled="!reviewVideoUrl || mediaError" @click="seek(peakSeconds)">定位证据峰值</el-button>
-          <el-button :disabled="!reviewVideoUrl || mediaError" @click="slowPlay">0.5 倍速</el-button>
+            :icon="Connection" :disabled="!reviewVideoUrl || mediaError" @click="playWindow(continuous)">连看重叠片段</el-button>
+          <el-button v-if="!isPilot" :icon="Aim" :disabled="!reviewVideoUrl || mediaError" @click="seek(peakSeconds)">
+            {{ playback?.processes?.length ? '定位触发点' : '定位证据峰值' }}
+          </el-button>
+          <el-button :disabled="!reviewVideoUrl || mediaError" :class="{slow:halfSpeed}" @click="toggleSpeed">{{ halfSpeed ? '恢复原速' : '0.5 倍速' }}</el-button>
         </div>
-        <p class="muted">{{ isPilot ? '预览帧和选材原因仅供参考，接触情况以人工标注为准。' : '接触线索不代表犯规，仅需按争议复核。证据峰值可能与首次接触时间不同。' }}</p>
+        <p class="muted">{{ isPilot ? '预览帧和选材原因仅供参考，接触情况以人工标注为准。' : '接触线索仅供复核，犯规由裁判判断。定位点可能与首次接触时间不同。' }}</p>
         <div v-if="playback?.processes?.length" :key="playback.key" class="process-list">
           <strong>V1 过程 {{ playback.processes[0].id }}</strong> · {{ processLabel(playback.processes[0]) }}
           <details v-if="playback.processes.length > 1">
@@ -47,8 +61,8 @@
       </div>
       <div class="evidence-summary">
         <div>
-          <span>{{ isPilot ? '素材起点' : '时间点' }}</span>
-          <strong>{{ formatTime(event.timestampMs) }}</strong>
+          <span>{{ clipRange ? (playback.processes.length ? '触发时间' : '定位时间') : isPilot ? '素材起点' : '时间点' }}</span>
+          <strong>{{ clipRange ? timecode(peakSeconds * 1000) : formatTime(event.timestampMs) }}</strong>
         </div>
         <div>
           <span>涉事轨迹</span>
@@ -195,6 +209,7 @@ const props = defineProps({
 })
 const emit = defineEmits(['reviewed', 'select-event'])
 const player = ref(null)
+const positionMs = ref(0), halfSpeed = ref(false)
 defineExpose({ pauseVideo: () => player.value?.pause() })
 function processLabel(process) {
   return '原始时间戳 ' + process.seed.pts + ' · 双方轨迹 ' + process.seed.pair.map(k => k.split(':T').at(-1)).join(' / ')
@@ -219,6 +234,16 @@ const peakSeconds = computed(() => {
     return (Math.ceil(process.seed.pts*n/d*1000)-mediaOrigin.value)/1000
   }
   return (Math.ceil(contact.value.candidate?.peakTimeMs ?? props.event.timestampMs)-mediaOrigin.value)/1000
+})
+const clipRange = computed(() => {
+  const w = props.playback?.window
+  if (!useSourceVideo.value || !w || w.endMs <= w.startMs) return null
+  const start = w.startMs - mediaOrigin.value, end = w.endMs - mediaOrigin.value
+  return { start, end, marker: 100 * (peakSeconds.value * 1000 - start) / (end - start) }
+})
+const clipProgress = computed(() => {
+  const {start, end} = clipRange.value
+  return Math.min(100, Math.max(0, (positionMs.value - start) * 100 / (end - start)))
 })
 const annotationRevisions = ref([])
 const currentUser = JSON.parse(localStorage.getItem('user') || 'null')
@@ -279,7 +304,7 @@ watch(
   }, { immediate: true }
 )
 watch(() => props.event.id, () => { annotationRevisions.value = [] })
-watch(reviewVideoUrl, () => { mediaError.value = false })
+watch(reviewVideoUrl, () => { mediaError.value = false; halfSpeed.value = false })
 watch(() => props.playback?.key, initialSeek)
 
 async function submitReview() {
@@ -304,15 +329,32 @@ function playWindow(window) {
   if (!player.value?.readyState) return
   player.value.currentTime = Math.max(0,(window.startMs-mediaOrigin.value)/1000)
   playbackEnd = (window.endMs-mediaOrigin.value)/1000
-  player.value.play().catch(() => { mediaError.value = true })
+  playVideo()
 }
 function limitPlayback() {
+  if (player.value) positionMs.value = player.value.currentTime * 1000
   if (player.value && playbackEnd != null && player.value.currentTime >= playbackEnd) {
-    player.value.pause(); playbackEnd = null
+    // timeupdate may arrive after the exclusive end of a short review window.
+    seek(playbackEnd - 0.001)
   }
 }
 function readPlaybackTime() { return player.value && player.value.readyState >= 2 && !player.value.seeking && !mediaError.value ? player.value.currentTime * 1000 : null }
-function slowPlay() { if (player.value) { player.value.playbackRate = 0.5; player.value.play().catch(() => { mediaError.value = true }) } }
+function playVideo() {
+  player.value.play().catch(error => {
+    // Switching clips can interrupt a pending play request.
+    if (error.name !== 'AbortError') mediaError.value = true
+  })
+}
+function toggleSpeed() {
+  const video = player.value
+  if (!video) return
+  video.playbackRate = halfSpeed.value ? 1 : 0.5
+  if (video.playbackRate === 0.5 && video.paused) {
+    const range = clipRange.value
+    if (range && video.currentTime * 1000 >= range.start && video.currentTime * 1000 < range.end) playbackEnd = range.end / 1000
+    playVideo()
+  }
+}
 function selectRelated(id) { emit('select-event', props.relatedEvents.find(e => e.id === id)) }
 function resultLabel(value) { return { VISIBLE_CONTACT: '可见身体接触', NO_VISIBLE_CONTACT: '未见身体接触', INSUFFICIENT_VIEW: '画面不足以判断', CONFIRMED: '成立', REJECTED: '不成立', UNCERTAIN: '无法判断' }[value] || value }
 function qualityLabel(value) {
@@ -431,10 +473,19 @@ function boxText(box = []) {
 .player-heading { padding: 14px 0; font-weight: 600; font-size: 15px; }
 .player-heading span:first-child { display: flex; align-items: center; gap: 8px; }
 .player-heading .el-icon { color: var(--accent); font-size: 18px; }
-.window-time { color: var(--muted); font: 13px/1.4 Consolas, monospace; }
+.window-time { color: var(--muted); font-size: 13px; font-weight: 500; }
 .review-video { display: block; width: calc(100% + 32px); max-width: none; margin-inline: -16px; aspect-ratio: 16 / 9; background: #080a0f; }
+.clip-range { display: flex; align-items: center; gap: 12px; font: 13px/1.4 Consolas, monospace; color: var(--muted); padding-top: 7px; }
+.clip-track { position: relative; flex: 1; min-width: 0; margin-inline: 8px; }
+.clip-track input { display: block; cursor: ew-resize; width: calc(100% + 16px); margin: 0 -8px; height: 28px; accent-color: var(--accent); }
+.clip-track input::-webkit-slider-runnable-track { height: 5px; border-radius: 4px; background: linear-gradient(to right, var(--accent) var(--played), var(--line) var(--played)); }
+.clip-track input::-webkit-slider-thumb { margin-top: -5px; }
+.clip-track input:focus-visible { outline: 2px solid var(--accent); border-radius: 5px; }
+.clip-track i { position: absolute; pointer-events: none; top: 1px; transform: translateX(-50%); border: 4px solid transparent; border-top: 5px solid var(--positive); }
+.clip-range + .playback-tools { margin-top: 5px; }
 .playback-tools { margin-top: 14px; }
-.playback-tools :deep(.el-button) { margin: 0; padding-inline: 12px; }
+.playback-tools :deep(.el-button) { margin: 0; padding-inline: 11px; min-height: 35px; }
+.playback-tools .slow { color: var(--accent); background: var(--wash); border-color: var(--accent); }
 .event-visual > .muted { margin: 10px 0; }
 .process-list { margin-block: 10px; font-size: 13px; line-height: 1.8; color: var(--muted); }
 .process-list strong { color: var(--ink); }
@@ -444,8 +495,12 @@ summary { cursor: pointer; color: var(--ink); font-weight: 500; }
 summary:hover { color: var(--accent); }
 .event-heading { margin-bottom: 20px; }
 .event-heading .panel-title { margin-bottom: 0; font-size: 16px; }
-.review-state { color: var(--muted); font-size: 12px; }
-.review-state.recorded { color: var(--ink); }
+.review-state { color: var(--muted); font-size: 13px; display: inline-flex; align-items: center; gap: 6px; }
+.review-state::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.review-state.recorded { color: var(--positive); }
+.evidence-summary { padding-block: 12px; gap: 0; background: var(--raised); border-radius: 8px; }
+.evidence-summary > div { padding: 0 12px; background: none; border: none; border-radius: 0; }
+.evidence-summary > div + div { border-left: 1px solid var(--line); }
 .save-review { width: 100%; min-height: 38px; }
 .event-explain :deep(.el-form-item) { margin-bottom: 16px; }
 .event-explain .metric-card-row { grid-template-columns: minmax(0, 1fr) auto; }
@@ -453,5 +508,13 @@ summary:hover { color: var(--accent); }
 .event-explain .evidence-section p { font-size: 13px; line-height: 1.7; white-space: pre-wrap; }
 @media (max-width: 1150px) {
   .detail-layout { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 760px) {
+  .player-heading { padding-block: 11px; }
+  .clip-range { font-size: 12px; gap: 7px; }
+  .playback-tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .playback-tools :deep(.el-button) { padding-inline: 4px; font-size: 13px; height: 38px; }
+  .evidence-summary > div { padding-inline: 7px; }
+  .evidence-summary strong { font-size: 13px; }
 }
 </style>

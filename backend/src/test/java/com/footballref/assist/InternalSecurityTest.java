@@ -57,6 +57,9 @@ class InternalSecurityTest {
         properties.add("spring.datasource.password", () -> "");
         properties.add("spring.jpa.hibernate.ddl-auto", () -> "create-drop");
         properties.add("app.storage-root", ROOT::toString);
+        // A legacy deployment may still set this key. It must never authorize a callback.
+        String legacyToken = UUID.randomUUID().toString();
+        properties.add("app.internal-token", () -> legacyToken);
     }
 
     @BeforeEach
@@ -75,7 +78,8 @@ class InternalSecurityTest {
     void ordinaryIdentitiesAndMalformedAnonymousBodiesCannotReachProgress() throws Exception {
         String path = path(task.getId()); String bearer = jwt.issue(owner);
         check("NO_SERVICE", mvc.perform(post(path).contentType("application/json").content("not-json")).andReturn().getResponse().getStatus(), 401);
-        for (String token : List.of("wrong", environment.getRequiredProperty("app.internal-token"))) {
+        for (String token : List.of("wrong", environment.getRequiredProperty("app.internal-token"),
+                environment.getRequiredProperty("app.ai-service-token"))) {
             check("STATIC_OR_BAD_CALLBACK", mvc.perform(post(path).header("X-Internal-Token", token).contentType("application/json").content(body(24))).andReturn().getResponse().getStatus(), 401);
         }
         check("USER_JWT_NOT_SERVICE", mvc.perform(post(path).header("Authorization", "Bearer " + bearer).contentType("application/json").content(body(24))).andReturn().getResponse().getStatus(), 401);
