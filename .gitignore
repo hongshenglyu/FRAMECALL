@@ -122,3 +122,6 @@ docs/**/source-changes.patch
 /artifacts/real-contact-candidates/
 /artifacts/real-contact-clips/
 /artifacts/contact-pilot/
+
+# Local workspace instructions
+/AGENTS.md

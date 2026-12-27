@@ -1,1 +1,0 @@
-{"exitCode": 0, "seconds": 2.845, "command": "<AI_VENV_PYTHON> -B -m unittest discover -s tests -v", "cwd": "ai-service"}

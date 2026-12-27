@@ -6,7 +6,9 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot\..").Path
 $runtime = (Resolve-Path -LiteralPath $RuntimeRoot).Path
-$private = (Resolve-Path -LiteralPath "$runtime\.codex-work\v29-mysql").Path
+$mysqlRuntime = $env:FRAMECALL_MYSQL_RUNTIME
+if (!$mysqlRuntime) { $mysqlRuntime = Join-Path $runtime '.codex-work\v29-mysql' }
+$private = (Resolve-Path -LiteralPath $mysqlRuntime).Path
 $dbRoot = (Resolve-Path -LiteralPath $MySqlRoot).Path
 $storage = (Resolve-Path -LiteralPath $StorageRoot).Path
 $cfg = Get-Content -LiteralPath "$private\env.json" -Raw -Encoding UTF8 | ConvertFrom-Json
